@@ -45,6 +45,21 @@ jobs:
           assert y.shape == (1,2,256,256) and np.isfinite(y).all(), y.shape
           print('Mini Colorizer ONNX smoke test passed:', y.shape)
           PY
+      - name: Download and smoke-test Real-ESRGAN x2plus super-resolution model
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 3 -o /tmp/realesrgan-x2plus.onnx https://huggingface.co/skillsafe-ai/realesrgan-x2plus/resolve/8166b63/model.onnx
+          echo "7eb5e9eb507df603c0c04b49b23c86a362e0a01575bfbbac891d970f9c331888  /tmp/realesrgan-x2plus.onnx" | sha256sum -c -
+          python - <<'PY'
+          import numpy as np, onnxruntime as ort
+          s=ort.InferenceSession('/tmp/realesrgan-x2plus.onnx', providers=['CPUExecutionProvider'])
+          i=s.get_inputs()[0]; o=s.get_outputs()[0]
+          assert i.name == 'input' and len(i.shape) == 4 and i.shape[1] == 3, (i.name,i.shape)
+          assert o.name == 'output' and len(o.shape) == 4 and o.shape[1] == 3, (o.name,o.shape)
+          y=s.run([o.name], {i.name:np.zeros((1,3,64,64),dtype=np.float32)})[0]
+          assert y.shape == (1,3,128,128) and np.isfinite(y).all(), y.shape
+          print('Real-ESRGAN x2plus ONNX smoke test passed:', y.shape)
+          PY
       - name: Run unit tests
         run: gradle testDebugUnitTest
       - name: Build debug APK
@@ -58,7 +73,7 @@ jobs:
           unzip -t "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" 2>&1 | tee "$OUT/apk-signature.txt"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee "$OUT/apk-metadata.txt"
-          grep -F "package: name='com.mojtaba.mojigifcolorizer' versionCode='4' versionName='1.3.0'" "$OUT/apk-metadata.txt"
+          grep -F "package: name='com.mojtaba.mojigifcolorizer' versionCode='5' versionName='1.4.0'" "$OUT/apk-metadata.txt"
           grep -F "native-code: 'arm64-v8a'" "$OUT/apk-metadata.txt"
           sha256sum "$APK" | tee "$OUT/SHA256SUMS.txt"
           {
@@ -67,7 +82,7 @@ jobs:
             echo "Commit: $GITHUB_SHA"
             echo "Artifact: installable debug APK"
             echo "Package: com.mojtaba.mojigifcolorizer"
-            echo "Version: 1.3.0 (code 4)"
+            echo "Version: 1.4.0 (code 5)"
             echo "ABI: arm64-v8a"
           } > "$OUT/validation-manifest.txt"
       - name: Upload APK and validation evidence
