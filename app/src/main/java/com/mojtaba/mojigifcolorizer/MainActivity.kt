@@ -101,7 +101,7 @@ class MainActivity : AppCompatActivity() {
 
         downloadButton = actionButton(
             if (modelReady) "مدل هوش مصنوعی آماده است"
-            else "دانلود مدل هوش مصنوعی (حدود ۱۱۶ مگابایت)"
+            else downloadButtonTitle()
         ) { downloadModel() }
         content.addView(downloadButton)
 
@@ -110,7 +110,7 @@ class MainActivity : AppCompatActivity() {
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            progress = 0
+            progress = ModelDownloader.downloadedPercent(applicationContext)
         }
         content.addView(progress, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(8)
@@ -119,7 +119,13 @@ class MainActivity : AppCompatActivity() {
             bottomMargin = dp(8)
         })
 
-        status = label("برای شروع، یک GIF سیاه‌وسفید انتخاب کن.")
+        status = label(
+            if (ModelDownloader.downloadedBytes(applicationContext) > 0L && !modelReady) {
+                "دانلود قبلی کامل نشده است؛ با زدن دکمه، دریافت از همان درصد ادامه پیدا می‌کند."
+            } else {
+                "برای شروع، یک GIF سیاه‌وسفید انتخاب کن."
+            }
+        )
         content.addView(status)
 
         saveButton = actionButton("ذخیره / دانلود GIF رنگی") {
@@ -209,8 +215,13 @@ class MainActivity : AppCompatActivity() {
     private fun downloadModel() {
         if (busy || modelReady) return
         setBusy(true)
-        progress.progress = 0
-        status.text = "در حال دریافت مدل هوش مصنوعی…"
+        val startingPercent = ModelDownloader.downloadedPercent(applicationContext)
+        progress.progress = startingPercent
+        status.text = if (startingPercent > 0) {
+            "ادامه دانلود مدل از " + startingPercent + "٪؛ قطع ارتباط باعث از دست رفتن فایل قبلی نمی‌شود…"
+        } else {
+            "در حال دریافت مدل هوش مصنوعی…"
+        }
         worker.execute {
             try {
                 ModelDownloader.ensureModelFile(applicationContext) { value ->
@@ -227,7 +238,15 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    status.text = error.message ?: "دریافت مدل ناموفق بود؛ اتصال اینترنت را بررسی کن."
+                    val remainingPercent = ModelDownloader.downloadedPercent(applicationContext)
+                    progress.progress = remainingPercent
+                    status.text = if (remainingPercent > 0) {
+                        "اتصال قطع شد؛ " + remainingPercent +
+                            "٪ فایل حفظ شده است. دوباره دکمه دانلود را بزن تا از همان‌جا ادامه یابد. " +
+                            (error.message ?: "")
+                    } else {
+                        error.message ?: "دریافت مدل ناموفق بود؛ اتصال اینترنت را بررسی کن."
+                    }
                     setBusy(false)
                 }
             }
@@ -303,6 +322,12 @@ class MainActivity : AppCompatActivity() {
         status.text = if (deleted) "مدل حذف شد و فضای ذخیره‌سازی آزاد شد."
         else "حذف مدل انجام نشد."
         updateButtons()
+    }
+
+    private fun downloadButtonTitle(): String {
+        val percent = ModelDownloader.downloadedPercent(applicationContext)
+        return if (percent > 0) "ادامه دانلود مدل (" + percent + "٪)"
+        else "دانلود مدل هوش مصنوعی (حدود ۱۱۶ مگابایت)"
     }
 
     private fun setBusy(value: Boolean) {
