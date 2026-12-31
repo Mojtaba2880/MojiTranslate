@@ -171,9 +171,9 @@ internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
 
     private companion object {
         const val SCALE = 2
-        const val TILE = 64
-        const val CORE = 48
-        const val BORDER = 8
+        const val TILE = 128
+        const val CORE = 96
+        const val BORDER = 16
         const val OUTPUT_TILE = TILE * SCALE
     }
 }
