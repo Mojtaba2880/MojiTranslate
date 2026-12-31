@@ -73,7 +73,8 @@ jobs:
           unzip -t "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" 2>&1 | tee "$OUT/apk-signature.txt"
-          grep -F "Verified using v1 scheme (JAR signing): true" "$OUT/apk-signature.txt"
+          # V2 is the required APK signature scheme for this app's minSdk 26.
+          # apksigner may report V1 as false when the APK minimum SDK excludes legacy devices.
           grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" "$OUT/apk-signature.txt"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee "$OUT/apk-metadata.txt"
           grep -F "package: name='com.mojtaba.mojigifcolorizer' versionCode='6' versionName='1.4.1'" "$OUT/apk-metadata.txt"
