@@ -32,6 +32,7 @@ internal object AnimatedImageProcessor {
         val expectedFrameCount = reader.frameCount
         var gifWriter: GifFrameWriter? = null
         var webpWriter: AnimatedWebPWriter? = null
+        var encodedDurationMs = 0L
         var success = false
 
         try {
@@ -54,6 +55,7 @@ internal object AnimatedImageProcessor {
                 }
                 onFrameStarted(index + 1, reader.frameCount)
                 val sourceFrame = reader.nextFrame()
+                encodedDurationMs += sourceFrame.durationMs.toLong()
                 try {
                     val colorized = colorizer.colorize(sourceFrame.bitmap)
                     try {
@@ -101,6 +103,7 @@ internal object AnimatedImageProcessor {
         // Re-open and decode every output frame for both formats. A successful encoder
         // return alone does not prove that the saved animation is complete and readable.
         val verificationReader = AnimationFrameReaders.open(outputFile)
+        var verifiedDurationMs = 0L
         try {
             if (verificationReader.width != expectedWidth ||
                 verificationReader.height != expectedHeight ||
@@ -110,6 +113,7 @@ internal object AnimatedImageProcessor {
             }
             repeat(verificationReader.frameCount) { index ->
                 val verifiedFrame = verificationReader.nextFrame()
+                verifiedDurationMs += verifiedFrame.durationMs.toLong()
                 try {
                     if (verifiedFrame.bitmap.width != expectedWidth ||
                         verifiedFrame.bitmap.height != expectedHeight
@@ -119,6 +123,9 @@ internal object AnimatedImageProcessor {
                 } finally {
                     verifiedFrame.release()
                 }
+            }
+            if (verifiedDurationMs != encodedDurationMs) {
+                throw IllegalStateException("مدت‌زمان نمایش فریم‌های خروجی با ورودی مطابقت ندارد.")
             }
         } finally {
             verificationReader.close()
