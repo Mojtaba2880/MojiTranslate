@@ -102,11 +102,11 @@ class MainActivity : AppCompatActivity() {
         content.addView(chooseButton)
 
         content.addView(label(
-            "مدل هوش مصنوعی DDColor-Tiny حدود ۱۱۶ مگابایت است. فقط یک‌بار دانلود می‌شود؛ بعد از آن رنگ‌آمیزی بدون ارسال فایل به سرور انجام می‌شود."
+            "مدل سبک Mini Colorizer v3 حدود ۱۶ مگابایت است. فقط یک‌بار دانلود می‌شود؛ بعد از آن رنگ‌آمیزی بدون ارسال فایل به سرور انجام می‌شود."
         ))
 
         downloadButton = actionButton(
-            if (modelReady) "مدل هوش مصنوعی آماده است" else downloadButtonTitle()
+            if (modelReady) "مدل سبک هوش مصنوعی آماده است" else downloadButtonTitle()
         ) { downloadModel() }
         content.addView(downloadButton)
 
@@ -258,7 +258,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 runOnUiThread {
                     modelReady = true
-                    status.text = "مدل دانلود شد و اندازه و SHA-256 آن تأیید شد."
+                    status.text = "مدل سبک دانلود شد و اندازه و SHA-256 آن تأیید شد."
                     progress.progress = 100
                     setBusy(false)
                 }
@@ -389,7 +389,7 @@ class MainActivity : AppCompatActivity() {
     private fun downloadButtonTitle(): String {
         val percent = ModelDownloader.downloadedPercent(applicationContext)
         return if (percent > 0) "ادامه دانلود مدل (" + percent + "٪)"
-        else "دانلود مدل هوش مصنوعی (حدود ۱۱۶ مگابایت)"
+        else "دانلود مدل سبک هوش مصنوعی (حدود ۱۶ مگابایت)"
     }
 
     private fun outputFormatLabel(): String =
@@ -406,7 +406,7 @@ class MainActivity : AppCompatActivity() {
         if (!::chooseButton.isInitialized) return
         chooseButton.isEnabled = !busy
         downloadButton.isEnabled = !busy && !modelReady
-        downloadButton.text = if (modelReady) "مدل هوش مصنوعی آماده است"
+        downloadButton.text = if (modelReady) "مدل سبک هوش مصنوعی آماده است"
         else downloadButtonTitle()
         formatButton.isEnabled = !busy
         formatButton.text = outputFormatLabel()
