@@ -59,7 +59,7 @@ internal class DdColorizer(
             session = environment.createSession(modelFile.absolutePath, cpuOptions)
             executionBackend = "CPU"
         }
-        onStage("موتور پردازش آماده شد؛ شتاب‌دهنده: " + executionBackend)
+        onStage("موتور پردازش آماده شد؛ اولویت اجرا: " + executionBackend + "؛ در صورت پشتیبانی‌نشدن بعضی عملیات، CPU جایگزین می‌شود.")
         inputName = session.inputNames.firstOrNull()
             ?: throw IllegalStateException("مدل ورودی ندارد.")
         outputName = session.outputNames.firstOrNull()
