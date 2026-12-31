@@ -16,8 +16,11 @@ internal object AnimatedImageProcessor {
         outputFile: File,
         outputFormat: AnimationFormat,
         colorizer: DdColorizer,
+        onStage: (message: String) -> Unit = {},
+        onFrameStarted: (current: Int, total: Int) -> Unit = { _, _ -> },
         onProgress: (completed: Int, total: Int) -> Unit
     ) {
+        onStage("در حال باز کردن فایل و آماده‌سازی رمزگشای فریم‌ها…")
         val reader = AnimationFrameReaders.open(inputFile)
         val sourceLoopCount = reader.loopCount
         val expectedWidth = reader.width
@@ -28,6 +31,7 @@ internal object AnimatedImageProcessor {
         var success = false
 
         try {
+            onStage("رمزگشایی فریم‌ها آماده شد؛ در حال ساخت فایل خروجی…")
             when (outputFormat) {
                 AnimationFormat.GIF -> gifWriter = GifFrameWriter(
                     outputFile, reader.width, reader.height,
@@ -42,6 +46,7 @@ internal object AnimatedImageProcessor {
                 if (Thread.currentThread().isInterrupted) {
                     throw InterruptedException("پردازش انیمیشن لغو شد.")
                 }
+                onFrameStarted(index + 1, reader.frameCount)
                 val sourceFrame = reader.nextFrame()
                 try {
                     val pixels = IntArray(reader.width * reader.height)
