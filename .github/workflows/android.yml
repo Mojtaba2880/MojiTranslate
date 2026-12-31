@@ -71,9 +71,12 @@ jobs:
           OUT=app/build/outputs/apk/debug
           test -s "$APK"
           unzip -t "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" 2>&1 | tee "$OUT/apk-signature.txt"
+          grep -F "Verified using v1 scheme (JAR signing): true" "$OUT/apk-signature.txt"
+          grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" "$OUT/apk-signature.txt"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee "$OUT/apk-metadata.txt"
-          grep -F "package: name='com.mojtaba.mojigifcolorizer' versionCode='5' versionName='1.4.0'" "$OUT/apk-metadata.txt"
+          grep -F "package: name='com.mojtaba.mojigifcolorizer' versionCode='6' versionName='1.4.1'" "$OUT/apk-metadata.txt"
           grep -F "native-code: 'arm64-v8a'" "$OUT/apk-metadata.txt"
           sha256sum "$APK" | tee "$OUT/SHA256SUMS.txt"
           {
@@ -82,7 +85,7 @@ jobs:
             echo "Commit: $GITHUB_SHA"
             echo "Artifact: installable debug APK"
             echo "Package: com.mojtaba.mojigifcolorizer"
-            echo "Version: 1.4.0 (code 5)"
+            echo "Version: 1.4.1 (code 6)"
             echo "ABI: arm64-v8a"
           } > "$OUT/validation-manifest.txt"
       - name: Upload APK and validation evidence
