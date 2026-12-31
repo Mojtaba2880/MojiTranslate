@@ -266,8 +266,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     superResolutionReady = true
                 } else {
-                    // Re-check the pinned model hash before marking the complete model set ready.
+                    // Re-check the pinned model hash; keep processing disabled if verification fails.
+                    superResolutionReady = false
                     SuperResolutionModelDownloader.ensureModelFile(applicationContext) { }
+                    superResolutionReady = true
                 }
                 runOnUiThread {
                     status.text = "هر دو مدل دانلود و اعتبارسنجی شدند؛ پردازش بعدی کاملاً آفلاین است."
