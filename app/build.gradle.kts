@@ -11,12 +11,26 @@ android {
         applicationId = "com.mojtaba.mojigifcolorizer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.4.1"
         ndk { abiFilters += setOf("arm64-v8a") }
     }
 
-    buildTypes { release { isMinifyEnabled = false } }
+    // Keep both legacy JAR/v1 and modern APK/v2 signatures.
+    // This maximizes compatibility with Android package installers.
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        release { isMinifyEnabled = false }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
