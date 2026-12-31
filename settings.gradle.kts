@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "MojiTranslate"
+rootProject.name = "MojiGifColorizer"
 include(":app")

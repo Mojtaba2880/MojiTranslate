@@ -1,8 +1,8 @@
-name: Android APK
+name: Moji GIF Colorizer Android APK
 
 on:
   push:
-    branches: ["main", "setup/android-starter"]
+    branches: ["main", "setup/android-starter", "mojigifcolorizer"]
   pull_request:
     branches: ["main"]
 
@@ -32,7 +32,7 @@ jobs:
         run: gradle testDebugUnitTest
       - name: Build debug APK
         run: gradle assembleDebug
-      - name: Validate installable APK and record release evidence
+      - name: Validate installable APK and record evidence
         run: |
           set -euo pipefail
           APK=app/build/outputs/apk/debug/app-debug.apk
@@ -41,20 +41,20 @@ jobs:
           unzip -t "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" 2>&1 | tee "$OUT/apk-signature.txt"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee "$OUT/apk-metadata.txt"
-          grep -F "package: name='com.mojtaba.mojitranslate' versionCode='1' versionName='0.3.0'" "$OUT/apk-metadata.txt"
+          grep -F "package: name='com.mojtaba.mojigifcolorizer' versionCode='1' versionName='1.0.0'" "$OUT/apk-metadata.txt"
           sha256sum "$APK" | tee "$OUT/SHA256SUMS.txt"
           {
             echo "Repository: $GITHUB_REPOSITORY"
             echo "Branch: $GITHUB_REF_NAME"
             echo "Commit: $GITHUB_SHA"
             echo "Artifact: installable debug APK"
-            echo "Package: com.mojtaba.mojitranslate"
-            echo "Version: 0.3.0 (code 1)"
+            echo "Package: com.mojtaba.mojigifcolorizer"
+            echo "Version: 1.0.0 (code 1)"
           } > "$OUT/validation-manifest.txt"
       - name: Upload APK and validation evidence
         uses: actions/upload-artifact@v4
         with:
-          name: MojiTranslate-debug-apk
+          name: MojiGifColorizer-debug-apk
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/apk-signature.txt
