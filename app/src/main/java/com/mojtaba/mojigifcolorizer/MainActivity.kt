@@ -21,8 +21,10 @@ import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
     private val worker = Executors.newSingleThreadExecutor()
-    @Volatile private var selectedGif: File? = null
-    @Volatile private var outputGif: File? = null
+    @Volatile private var selectedAnimation: File? = null
+    @Volatile private var outputAnimation: File? = null
+    @Volatile private var selectedInputFormat: AnimationFormat? = null
+    @Volatile private var outputFormat = AnimationFormat.GIF
     @Volatile private var modelReady = false
     @Volatile private var busy = false
 
@@ -32,19 +34,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progress: ProgressBar
     private lateinit var chooseButton: Button
     private lateinit var downloadButton: Button
+    private lateinit var formatButton: Button
     private lateinit var processButton: Button
     private lateinit var saveButton: Button
     private lateinit var deleteModelButton: Button
 
-    private val openGif = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) readSelectedGif(uri)
-    }
+    private val openAnimation =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) readSelectedAnimation(uri)
+        }
 
     private val createGif = registerForActivityResult(
         ActivityResultContracts.CreateDocument("image/gif")
-    ) { uri ->
-        if (uri != null) saveOutputGif(uri)
-    }
+    ) { uri -> if (uri != null) saveOutputAnimation(uri) }
+
+    private val createWebP = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("image/webp")
+    ) { uri -> if (uri != null) saveOutputAnimation(uri) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,14 +74,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         content.addView(TextView(this).apply {
-            text = "Moji GIF Colorizer"
-            textSize = 27f
+            text = "Moji GIF / WebP Colorizer"
+            textSize = 25f
             setTextColor(Color.rgb(25, 36, 58))
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, dp(8))
         })
         content.addView(TextView(this).apply {
-            text = "رنگ‌آمیزی هوشمند GIFهای سیاه‌وسفید با پردازش روی خود گوشی"
+            text = "رنگ‌آمیزی هوشمند انیمیشن‌های سیاه‌وسفید با پردازش روی خود گوشی"
             textSize = 15f
             setTextColor(Color.rgb(75, 86, 108))
             gravity = Gravity.CENTER
@@ -90,8 +96,8 @@ class MainActivity : AppCompatActivity() {
         fileInfo = label("هنوز فایلی انتخاب نشده است.")
         content.addView(fileInfo)
 
-        chooseButton = actionButton("انتخاب GIF از گوشی") {
-            if (!busy) openGif.launch(arrayOf("image/gif", "image/*"))
+        chooseButton = actionButton("انتخاب GIF یا WebP متحرک از گوشی") {
+            if (!busy) openAnimation.launch(arrayOf("image/gif", "image/webp", "image/*"))
         }
         content.addView(chooseButton)
 
@@ -100,12 +106,25 @@ class MainActivity : AppCompatActivity() {
         ))
 
         downloadButton = actionButton(
-            if (modelReady) "مدل هوش مصنوعی آماده است"
-            else downloadButtonTitle()
+            if (modelReady) "مدل هوش مصنوعی آماده است" else downloadButtonTitle()
         ) { downloadModel() }
         content.addView(downloadButton)
 
-        processButton = actionButton("شروع رنگی‌سازی GIF") { processGif() }
+        formatButton = actionButton(outputFormatLabel()) {
+            if (!busy) {
+                outputFormat = if (outputFormat == AnimationFormat.GIF) {
+                    AnimationFormat.WEBP
+                } else {
+                    AnimationFormat.GIF
+                }
+                outputAnimation?.delete()
+                outputAnimation = null
+                updateButtons()
+            }
+        }
+        content.addView(formatButton)
+
+        processButton = actionButton("شروع رنگ‌آمیزی") { processAnimation() }
         content.addView(processButton)
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -123,14 +142,15 @@ class MainActivity : AppCompatActivity() {
             if (ModelDownloader.downloadedBytes(applicationContext) > 0L && !modelReady) {
                 "دانلود قبلی کامل نشده است؛ با زدن دکمه، دریافت از همان درصد ادامه پیدا می‌کند."
             } else {
-                "برای شروع، یک GIF سیاه‌وسفید انتخاب کن."
+                "برای شروع، یک GIF یا WebP متحرک سیاه‌وسفید انتخاب کن."
             }
         )
         content.addView(status)
 
-        saveButton = actionButton("ذخیره / دانلود GIF رنگی") {
-            outputGif?.takeIf { it.isFile }?.let {
-                createGif.launch("MojiGifColorizer-colorized.gif")
+        saveButton = actionButton("ذخیره / دانلود انیمیشن رنگی") {
+            if (outputAnimation?.isFile == true) {
+                if (outputFormat == AnimationFormat.GIF) createGif.launch("MojiColorized.gif")
+                else createWebP.launch("MojiColorized.webp")
             }
         }
         content.addView(saveButton)
@@ -141,10 +161,10 @@ class MainActivity : AppCompatActivity() {
         content.addView(deleteModelButton)
 
         content.addView(label(
-            "رنگ‌ها پیش‌بینی هوش مصنوعی هستند و لزوماً رنگ تاریخی واقعی نیستند. وضوح پیکسلی اصلی حفظ می‌شود و شارپ‌سازی ملایم روی روشنایی اعمال می‌شود. GIF در هر فریم حداکثر ۲۵۶ رنگ دارد؛ بخش‌های شفاف روی سفید قرار می‌گیرند."
+            "رنگ‌ها پیش‌بینی هوش مصنوعی هستند و لزوماً رنگ تاریخی واقعی نیستند. وضوح پیکسلی و زمان نمایش فریم‌ها حفظ می‌شود. در GIF محدودیت ۲۵۶ رنگ هر فریم وجود دارد؛ خروجی WebP با فشرده‌سازی بااتلاف ساخته می‌شود."
         ))
         content.addView(label(
-            "برای جلوگیری از فشار حافظه، حجم فایل ورودی حداکثر ۸۰ مگابایت و ابعاد هر فریم حداکثر ۴٬۱۹۴٬۳۰۴ پیکسل است. پردازش GIFهای طولانی ممکن است روی Galaxy M33 زمان‌بر باشد؛ هنگام پردازش برنامه را باز نگه دار."
+            "برای جلوگیری از فشار حافظه، حجم فایل ورودی حداکثر ۸۰ مگابایت و ابعاد هر فریم حداکثر ۴٬۱۹۴٬۳۰۴ پیکسل است. هنگام پردازش برنامه را باز نگه دار."
         ))
         content.addView(label(
             "تصویر فقط روی گوشی پردازش می‌شود. اینترنت فقط برای دریافت اولیه مدل لازم است."
@@ -154,17 +174,18 @@ class MainActivity : AppCompatActivity() {
         updateButtons()
     }
 
-    private fun readSelectedGif(uri: Uri) {
+    private fun readSelectedAnimation(uri: Uri) {
         setBusy(true)
-        status.text = "در حال دریافت و بررسی GIF…"
+        status.text = "در حال دریافت و بررسی انیمیشن…"
         worker.execute {
             var copied: File? = null
             try {
-                copied = File(cacheDir, "selected-" + System.currentTimeMillis() + ".gif")
+                val temporary = File(cacheDir, "selected-" + System.currentTimeMillis() + ".animation")
+                copied = temporary
                 val input = contentResolver.openInputStream(uri)
                     ?: throw IllegalArgumentException("خواندن فایل انتخاب‌شده ممکن نیست.")
                 input.use { source ->
-                    FileOutputStream(copied).use { target ->
+                    FileOutputStream(temporary).use { target ->
                         val buffer = ByteArray(16 * 1024)
                         var total = 0L
                         while (true) {
@@ -175,37 +196,42 @@ class MainActivity : AppCompatActivity() {
                             if (count < 0) break
                             total += count
                             if (total > MAX_INPUT_BYTES) {
-                                throw IllegalArgumentException("حجم GIF باید کمتر از ۸۰ مگابایت باشد.")
+                                throw IllegalArgumentException("حجم فایل باید کمتر از ۸۰ مگابایت باشد.")
                             }
                             target.write(buffer, 0, count)
                         }
                     }
                 }
 
-                val bytes = copied.readBytes()
-                val info = GifColorizationEngine.inspect(bytes)
-                if (!info.isGrayscale) {
-                    throw IllegalArgumentException("در یک یا چند فریم رنگ تشخیص داده شد؛ لطفاً GIF سیاه‌وسفید انتخاب کن.")
+                val metadata = AnimationFrameReaders.inspect(temporary)
+                if (!metadata.isGrayscale) {
+                    throw IllegalArgumentException(
+                        "در یک یا چند فریم رنگ تشخیص داده شد؛ لطفاً انیمیشن سیاه‌وسفید انتخاب کن."
+                    )
                 }
 
-                val old = selectedGif
-                selectedGif = copied
-                outputGif?.delete()
-                outputGif = null
+                val old = selectedAnimation
+                selectedAnimation = temporary
+                selectedInputFormat = metadata.format
+                outputAnimation?.delete()
+                outputAnimation = null
                 old?.delete()
+
                 runOnUiThread {
-                    preview.show(copied)
-                    fileInfo.text = "فایل شناسایی شد: " + info.width + "×" + info.height +
-                        " پیکسل | " + info.frameCount + " فریم | " +
-                        String.format(Locale.US, "%.1f", info.totalDurationMs / 1000.0) + " ثانیه"
-                    status.text = "GIF متحرک و سیاه‌وسفید با موفقیت شناسایی شد."
+                    preview.show(temporary, metadata.format)
+                    fileInfo.text = "فایل شناسایی شد: " + metadata.format.title + " | " +
+                        metadata.width + "×" + metadata.height + " پیکسل | " +
+                        metadata.frameCount + " فریم | " +
+                        String.format(Locale.US, "%.1f", metadata.totalDurationMs / 1000.0) +
+                        " ثانیه"
+                    status.text = "انیمیشن متحرک و سیاه‌وسفید با موفقیت شناسایی شد."
                     progress.progress = 0
                     setBusy(false)
                 }
             } catch (error: Exception) {
                 copied?.delete()
                 runOnUiThread {
-                    status.text = error.message ?: "خواندن GIF ناموفق بود."
+                    status.text = error.message ?: "خواندن انیمیشن ناموفق بود."
                     setBusy(false)
                 }
             }
@@ -253,9 +279,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun processGif() {
-        val source = selectedGif ?: return
+    private fun processAnimation() {
+        val source = selectedAnimation ?: return
         if (busy || !modelReady) return
+        val chosenOutputFormat = outputFormat
         setBusy(true)
         progress.max = 100
         progress.progress = 0
@@ -263,11 +290,11 @@ class MainActivity : AppCompatActivity() {
 
         worker.execute {
             try {
-                val input = source.readBytes()
-                val target = File(cacheDir, "moji-colorized.gif")
-                val model = ModelDownloader.modelFile(applicationContext)
-                DdColorizer(model).use { colorizer ->
-                    GifColorizationEngine.process(input, target, colorizer) { complete, total ->
+                val target = File(cacheDir, "moji-colorized." + chosenOutputFormat.extension)
+                DdColorizer(ModelDownloader.modelFile(applicationContext)).use { colorizer ->
+                    AnimatedImageProcessor.process(
+                        source, target, chosenOutputFormat, colorizer
+                    ) { complete, total ->
                         runOnUiThread {
                             progress.max = total
                             progress.progress = complete
@@ -275,26 +302,27 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                outputGif = target
+                outputAnimation = target
                 runOnUiThread {
-                    preview.show(target)
-                    status.text = "تمام فریم‌ها رنگ‌آمیزی شدند؛ GIF خروجی آماده ذخیره است."
+                    preview.show(target, chosenOutputFormat)
+                    status.text = "تمام فریم‌ها رنگ‌آمیزی شدند؛ خروجی " +
+                        chosenOutputFormat.title + " آماده ذخیره است."
                     progress.progress = progress.max
                     setBusy(false)
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    status.text = error.message ?: "رنگ‌آمیزی GIF ناموفق بود."
+                    status.text = error.message ?: "رنگ‌آمیزی انیمیشن ناموفق بود."
                     setBusy(false)
                 }
             }
         }
     }
 
-    private fun saveOutputGif(destination: Uri) {
-        val source = outputGif?.takeIf { it.isFile } ?: return
+    private fun saveOutputAnimation(destination: Uri) {
+        val source = outputAnimation?.takeIf { it.isFile } ?: return
         setBusy(true)
-        status.text = "در حال ذخیره GIF رنگی…"
+        status.text = "در حال ذخیره انیمیشن رنگی…"
         worker.execute {
             try {
                 val output = contentResolver.openOutputStream(destination)
@@ -303,7 +331,7 @@ class MainActivity : AppCompatActivity() {
                     source.inputStream().use { input -> input.copyTo(sink) }
                 }
                 runOnUiThread {
-                    status.text = "GIF رنگی در محل انتخاب‌شده ذخیره شد."
+                    status.text = "انیمیشن رنگی در محل انتخاب‌شده ذخیره شد."
                     setBusy(false)
                 }
             } catch (error: Exception) {
@@ -330,6 +358,9 @@ class MainActivity : AppCompatActivity() {
         else "دانلود مدل هوش مصنوعی (حدود ۱۱۶ مگابایت)"
     }
 
+    private fun outputFormatLabel(): String =
+        "فرمت خروجی: " + outputFormat.title + " (برای تغییر لمس کن)"
+
     private fun setBusy(value: Boolean) {
         busy = value
         if (value) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -342,9 +373,12 @@ class MainActivity : AppCompatActivity() {
         chooseButton.isEnabled = !busy
         downloadButton.isEnabled = !busy && !modelReady
         downloadButton.text = if (modelReady) "مدل هوش مصنوعی آماده است"
-        else "دانلود مدل هوش مصنوعی (حدود ۱۱۶ مگابایت)"
-        processButton.isEnabled = !busy && modelReady && selectedGif?.isFile == true
-        saveButton.isEnabled = !busy && outputGif?.isFile == true
+        else downloadButtonTitle()
+        formatButton.isEnabled = !busy
+        formatButton.text = outputFormatLabel()
+        processButton.isEnabled = !busy && modelReady &&
+            selectedAnimation?.isFile == true && selectedInputFormat != null
+        saveButton.isEnabled = !busy && outputAnimation?.isFile == true
         deleteModelButton.isEnabled = !busy && modelReady
     }
 
