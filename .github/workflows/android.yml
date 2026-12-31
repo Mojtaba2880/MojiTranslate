@@ -28,6 +28,23 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+      - name: Download and verify compact colorization model
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 3 -o /tmp/colorizer.onnx https://huggingface.co/User-2468/mini-unet-colorizer/resolve/1a9eb8a/colorizer.onnx
+          echo "911fb777328fcfbeeb89cc25dca70092cf2de4686ede1edd44a8ccebc89ea341  /tmp/colorizer.onnx" | sha256sum -c -
+          test "$(stat -c%s /tmp/colorizer.onnx)" = "16039257"
+          python -m pip install --quiet onnxruntime numpy
+          python - <<'PY'
+          import numpy as np, onnxruntime as ort
+          s=ort.InferenceSession('/tmp/colorizer.onnx', providers=['CPUExecutionProvider'])
+          i=s.get_inputs()[0]; o=s.get_outputs()[0]
+          assert i.name == 'L' and i.shape == [1,1,256,256], (i.name,i.shape)
+          assert o.name == 'ab' and o.shape == [1,2,256,256], (o.name,o.shape)
+          y=s.run([o.name], {i.name:np.zeros((1,1,256,256),dtype=np.float32)})[0]
+          assert y.shape == (1,2,256,256) and np.isfinite(y).all(), y.shape
+          print('Mini Colorizer ONNX smoke test passed:', y.shape)
+          PY
       - name: Run unit tests
         run: gradle testDebugUnitTest
       - name: Build debug APK
@@ -41,7 +58,7 @@ jobs:
           unzip -t "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK" 2>&1 | tee "$OUT/apk-signature.txt"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee "$OUT/apk-metadata.txt"
-          grep -F "package: name='com.mojtaba.mojigifcolorizer' versionCode='2' versionName='1.1.0'" "$OUT/apk-metadata.txt"
+          grep -F "package: name='com.mojtaba.mojigifcolorizer' versionCode='3' versionName='1.2.0'" "$OUT/apk-metadata.txt"
           grep -F "native-code: 'arm64-v8a'" "$OUT/apk-metadata.txt"
           sha256sum "$APK" | tee "$OUT/SHA256SUMS.txt"
           {
@@ -50,7 +67,7 @@ jobs:
             echo "Commit: $GITHUB_SHA"
             echo "Artifact: installable debug APK"
             echo "Package: com.mojtaba.mojigifcolorizer"
-            echo "Version: 1.1.0 (code 2)"
+            echo "Version: 1.2.0 (code 3)"
             echo "ABI: arm64-v8a"
           } > "$OUT/validation-manifest.txt"
       - name: Upload APK and validation evidence
