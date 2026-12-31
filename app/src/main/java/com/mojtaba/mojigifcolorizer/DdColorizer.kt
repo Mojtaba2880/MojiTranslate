@@ -26,6 +26,7 @@ internal class DdColorizer(
     private var sourcePixels = IntArray(0)
     private var luminance = FloatArray(0)
     private var outputPixels = IntArray(0)
+    private var enhancedLuma = FloatArray(0)
     private val inputBuffer: FloatBuffer = java.nio.ByteBuffer.allocateDirect(
         MODEL_SIZE * MODEL_SIZE * Float.SIZE_BYTES
     ).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -124,6 +125,7 @@ internal class DdColorizer(
                     outputPixels[index] = LabColorMath.labToArgb(luminance[index], a, b)
                 }
             }
+            enhanceDetailAndClarity(width, height)
             return Bitmap.createBitmap(outputPixels, width, height, Bitmap.Config.ARGB_8888)
         } finally {
             result.close()
@@ -139,8 +141,54 @@ internal class DdColorizer(
         sourcePixels = IntArray(size)
         luminance = FloatArray(size)
         outputPixels = IntArray(size)
+        enhancedLuma = FloatArray(size)
         cachedWidth = width
         cachedHeight = height
+    }
+
+    /**
+     * Conservative, frame-local detail enhancement after AI colorization.
+     * It sharpens luminance only, preserving the model's predicted hue/chroma.
+     * This cannot reconstruct details absent from the source.
+     */
+    private fun enhanceDetailAndClarity(width: Int, height: Int) {
+        val size = width * height
+        for (i in 0 until size) {
+            val p = outputPixels[i]
+            val r = (p ushr 16) and 0xFF
+            val g = (p ushr 8) and 0xFF
+            val b = p and 0xFF
+            enhancedLuma[i] = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        }
+        for (y in 0 until height) {
+            val ym = (y - 1).coerceAtLeast(0)
+            val yp = (y + 1).coerceAtMost(height - 1)
+            for (x in 0 until width) {
+                val xm = (x - 1).coerceAtLeast(0)
+                val xp = (x + 1).coerceAtMost(width - 1)
+                val i = y * width + x
+                val center = enhancedLuma[i]
+                val blur = (
+                    enhancedLuma[ym * width + xm] +
+                    2f * enhancedLuma[ym * width + x] +
+                    enhancedLuma[ym * width + xp] +
+                    2f * enhancedLuma[y * width + xm] +
+                    4f * center +
+                    2f * enhancedLuma[y * width + xp] +
+                    enhancedLuma[yp * width + xm] +
+                    2f * enhancedLuma[yp * width + x] +
+                    enhancedLuma[yp * width + xp]
+                ) / 16f
+                val detail = (center - blur).coerceIn(-28f, 28f)
+                val target = (center + detail * 0.42f).coerceIn(0f, 255f)
+                val gain = if (center > 1f) (target / center).coerceIn(0.72f, 1.35f) else 1f
+                val p = outputPixels[i]
+                val r = (((p ushr 16) and 0xFF) * gain).toInt().coerceIn(0, 255)
+                val g = (((p ushr 8) and 0xFF) * gain).toInt().coerceIn(0, 255)
+                val b = ((p and 0xFF) * gain).toInt().coerceIn(0, 255)
+                outputPixels[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            }
+        }
     }
 
     private fun compositeOnWhite(channel: Int, alpha: Int): Int =
