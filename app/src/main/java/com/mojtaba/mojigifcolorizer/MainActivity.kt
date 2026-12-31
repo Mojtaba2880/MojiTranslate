@@ -284,23 +284,44 @@ class MainActivity : AppCompatActivity() {
         if (busy || !modelReady) return
         val chosenOutputFormat = outputFormat
         setBusy(true)
+        outputAnimation?.delete()
+        outputAnimation = null
         progress.max = 100
         progress.progress = 0
-        status.text = "در حال آماده‌سازی رنگ‌آمیزی…"
+        status.text = "در حال راه‌اندازی موتور هوش مصنوعی و بارگذاری مدل…"
 
         worker.execute {
             try {
                 val target = File(cacheDir, "moji-colorized." + chosenOutputFormat.extension)
+                target.delete()
                 DdColorizer(ModelDownloader.modelFile(applicationContext)).use { colorizer ->
-                    AnimatedImageProcessor.process(
-                        source, target, chosenOutputFormat, colorizer
-                    ) { complete, total ->
-                        runOnUiThread {
-                            progress.max = total
-                            progress.progress = complete
-                            status.text = "رنگ‌آمیزی فریم " + complete + " از " + total
-                        }
+                    runOnUiThread {
+                        status.text = "مدل آماده شد؛ در حال آماده‌سازی رمزگشای انیمیشن…"
                     }
+                    AnimatedImageProcessor.process(
+                        source,
+                        target,
+                        chosenOutputFormat,
+                        colorizer,
+                        onStage = { message ->
+                            runOnUiThread { status.text = message }
+                        },
+                        onFrameStarted = { current, total ->
+                            runOnUiThread {
+                                progress.max = total
+                                progress.progress = current - 1
+                                status.text = "در حال رنگ‌آمیزی فریم " + current +
+                                    " از " + total + "؛ پردازش این فریم ممکن است کمی طول بکشد…"
+                            }
+                        },
+                        onProgress = { complete, total ->
+                            runOnUiThread {
+                                progress.max = total
+                                progress.progress = complete
+                                status.text = "فریم " + complete + " از " + total + " رنگ‌آمیزی شد."
+                            }
+                        }
+                    )
                 }
                 outputAnimation = target
                 runOnUiThread {
@@ -308,6 +329,17 @@ class MainActivity : AppCompatActivity() {
                     status.text = "تمام فریم‌ها رنگ‌آمیزی شدند؛ خروجی " +
                         chosenOutputFormat.title + " آماده ذخیره است."
                     progress.progress = progress.max
+                    setBusy(false)
+                }
+            } catch (error: OutOfMemoryError) {
+                runOnUiThread {
+                    status.text = "حافظه کافی برای پردازش این انیمیشن وجود ندارد. برنامه را ببند و دوباره باز کن؛ اگر تکرار شد، فایل سبک‌تری انتخاب کن."
+                    setBusy(false)
+                }
+            } catch (error: LinkageError) {
+                runOnUiThread {
+                    status.text = "کتابخانه بومی موتور هوش مصنوعی بارگذاری نشد: " +
+                        (error.message ?: error.javaClass.simpleName)
                     setBusy(false)
                 }
             } catch (error: Exception) {
