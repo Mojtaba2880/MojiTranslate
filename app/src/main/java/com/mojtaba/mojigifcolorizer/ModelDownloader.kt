@@ -13,11 +13,11 @@ import java.net.URL
 import java.security.MessageDigest
 
 internal object ModelDownloader {
-    const val EXPECTED_BYTES = 121_324_284L
+    const val EXPECTED_BYTES = 16_039_257L
     private const val MODEL_SHA256 =
-        "324c626acebe624c3f10fcdf1ca85f3c1ba9e896f1457b2ad5072237e34b5c87"
+        "911fb777328fcfbeeb89cc25dca70092cf2de4686ede1edd44a8ccebc89ea341"
     private const val MODEL_URL =
-        "https://huggingface.co/ipsilondev/ddcolor-onnx/resolve/main/ddcolor_paper_tiny.onnx"
+        "https://huggingface.co/User-2468/mini-unet-colorizer/resolve/1a9eb8a/colorizer.onnx"
     private const val MAX_RETRIES = 5
     private const val CONNECT_TIMEOUT_MS = 45_000
     private const val READ_TIMEOUT_MS = 120_000
@@ -27,13 +27,13 @@ internal object ModelDownloader {
         IOException("SHA-256 فایل دانلودشده با مدل رسمی مطابقت ندارد.")
 
     fun modelFile(context: Context): File =
-        File(File(context.applicationContext.filesDir, "models"), "ddcolor_paper_tiny.onnx")
+        File(File(context.applicationContext.filesDir, "models"), "mini_colorizer_v3.onnx")
 
     private fun partialFile(context: Context): File =
-        File(modelFile(context).parentFile, "ddcolor_paper_tiny.onnx.part")
+        File(modelFile(context).parentFile, "mini_colorizer_v3.onnx.part")
 
     private fun etagFile(context: Context): File =
-        File(modelFile(context).parentFile, "ddcolor_paper_tiny.onnx.etag")
+        File(modelFile(context).parentFile, "mini_colorizer_v3.onnx.etag")
 
     fun isReady(context: Context): Boolean {
         val file = modelFile(context)
@@ -59,7 +59,7 @@ internal object ModelDownloader {
 
         val temporary = partialFile(context)
         val etag = etagFile(context)
-        File(parent, "ddcolor_paper_tiny.onnx.download").delete()
+        File(parent, "mini_colorizer_v3.onnx.download").delete()
 
         if (temporary.length() > EXPECTED_BYTES) {
             temporary.delete()
@@ -226,6 +226,9 @@ internal object ModelDownloader {
         if (target.exists() && !target.delete()) throw IOException("جایگزینی فایل مدل قبلی ناموفق بود.")
         if (!temporary.renameTo(target)) throw IOException("ثبت نهایی فایل مدل ناموفق بود.")
         etag.delete()
+        File(target.parentFile, "ddcolor_paper_tiny.onnx").delete()
+        File(target.parentFile, "ddcolor_paper_tiny.onnx.part").delete()
+        File(target.parentFile, "ddcolor_paper_tiny.onnx.etag").delete()
     }
 
     private fun sha256(file: File): String {
@@ -253,6 +256,9 @@ internal object ModelDownloader {
         temporary.delete()
         etag.delete()
         oldTemporary.delete()
+        File(target.parentFile, "ddcolor_paper_tiny.onnx").delete()
+        File(target.parentFile, "ddcolor_paper_tiny.onnx.part").delete()
+        File(target.parentFile, "ddcolor_paper_tiny.onnx.etag").delete()
         return removedModel
     }
 }
