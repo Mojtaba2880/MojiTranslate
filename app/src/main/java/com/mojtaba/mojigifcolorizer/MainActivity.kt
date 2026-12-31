@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(formatButton)
 
-        processButton = actionButton("شروع رنگ‌آمیزی") { processAnimation() }
+        processButton = actionButton("شروع رنگ‌آمیزی و ارتقای وضوح ۲×") { processAnimation() }
         content.addView(processButton)
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -157,7 +157,7 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(saveButton)
 
-        deleteModelButton = actionButton("حذف مدل دانلودشده و آزادسازی فضا") {
+        deleteModelButton = actionButton("حذف هر دو مدل دانلودشده و آزادسازی فضا") {
             deleteModel()
         }
         content.addView(deleteModelButton)
@@ -338,7 +338,7 @@ class MainActivity : AppCompatActivity() {
                 outputAnimation = target
                 runOnUiThread {
                     preview.show(target, chosenOutputFormat)
-                    status.text = "تمام فریم‌ها رنگ‌آمیزی شدند؛ خروجی " +
+                    status.text = "تمام فریم‌ها رنگ‌آمیزی و با هوش مصنوعی ۲× ارتقای وضوح شدند؛ خروجی " +
                         chosenOutputFormat.title + " آماده ذخیره است."
                     progress.progress = progress.max
                     setBusy(false)
