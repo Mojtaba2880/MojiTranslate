@@ -17,8 +17,20 @@ internal class DdColorizer(modelFile: java.io.File) : Closeable {
     private val inputName: String
     private val outputName: String
 
+    private var cachedWidth = 0
+    private var cachedHeight = 0
+    private var sourcePixels = IntArray(0)
+    private var luminance = FloatArray(0)
+    private var enhancedLuminance = FloatArray(0)
+    private var outputPixels = IntArray(0)
+    private val inputBuffer: FloatBuffer = java.nio.ByteBuffer.allocateDirect(
+        MODEL_SIZE * MODEL_SIZE * 3 * Float.SIZE_BYTES
+    ).order(ByteOrder.nativeOrder()).asFloatBuffer()
+
     init {
-        sessionOptions.setIntraOpNumThreads(2)
+        // Four intra-op workers suit the M33's big.LITTLE CPU without oversubscribing it.
+        sessionOptions.setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+        sessionOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         session = environment.createSession(modelFile.absolutePath, sessionOptions)
         inputName = session.inputNames.firstOrNull()
             ?: throw IllegalStateException("مدل ورودی ندارد.")
@@ -43,11 +55,9 @@ internal class DdColorizer(modelFile: java.io.File) : Closeable {
         require(GifProcessingPolicy.isSafeFrameSize(width, height)) {
             "ابعاد فریم برای حافظه گوشی بیش از حد بزرگ است."
         }
+        ensureFrameBuffers(width, height)
 
-        val sourcePixels = IntArray(width * height)
         source.getPixels(sourcePixels, 0, width, 0, 0, width, height)
-        val luminance = FloatArray(sourcePixels.size)
-
         for (index in sourcePixels.indices) {
             val pixel = sourcePixels[index]
             val alpha = (pixel ushr 24) and 0xFF
@@ -58,22 +68,20 @@ internal class DdColorizer(modelFile: java.io.File) : Closeable {
         }
 
         val inputSize = MODEL_SIZE * MODEL_SIZE
-        val inputBuffer = java.nio.ByteBuffer.allocateDirect(
-            inputSize * 3 * Float.SIZE_BYTES
-        ).order(ByteOrder.nativeOrder()).asFloatBuffer()
-
+        inputBuffer.clear()
         for (y in 0 until MODEL_SIZE) {
             val sourceY = resizeCoordinate(y, MODEL_SIZE, height)
             for (x in 0 until MODEL_SIZE) {
                 val sourceX = resizeCoordinate(x, MODEL_SIZE, width)
                 val light = sample(luminance, width, height, sourceX, sourceY)
-                val gray = LabColorMath.labToArgb(light, 0f, 0f)
+                val gray = LabColorMath.lightnessToGrayByte(light) / 255f
                 val index = y * MODEL_SIZE + x
-                inputBuffer.put(index, ((gray ushr 16) and 0xFF) / 255f)
-                inputBuffer.put(inputSize + index, ((gray ushr 8) and 0xFF) / 255f)
-                inputBuffer.put(inputSize * 2 + index, (gray and 0xFF) / 255f)
+                inputBuffer.put(index, gray)
+                inputBuffer.put(inputSize + index, gray)
+                inputBuffer.put(inputSize * 2 + index, gray)
             }
         }
+        inputBuffer.rewind()
 
         val tensor = OnnxTensor.createTensor(
             environment,
@@ -95,8 +103,7 @@ internal class DdColorizer(modelFile: java.io.File) : Closeable {
                 "داده رنگ خروجی مدل ناقص است."
             }
 
-            val enhancedLuminance = sharpenLuminance(luminance, width, height)
-            val outputPixels = IntArray(width * height)
+            sharpenLuminance(luminance, enhancedLuminance, width, height)
             for (y in 0 until height) {
                 val modelY = resizeCoordinate(y, height, MODEL_SIZE)
                 for (x in 0 until width) {
@@ -113,9 +120,20 @@ internal class DdColorizer(modelFile: java.io.File) : Closeable {
         }
     }
 
-    private fun sharpenLuminance(input: FloatArray, width: Int, height: Int): FloatArray {
-        if (width < 3 || height < 3) return input
-        val output = input.copyOf()
+    private fun ensureFrameBuffers(width: Int, height: Int) {
+        if (cachedWidth == width && cachedHeight == height) return
+        val size = Math.multiplyExact(width, height)
+        sourcePixels = IntArray(size)
+        luminance = FloatArray(size)
+        enhancedLuminance = FloatArray(size)
+        outputPixels = IntArray(size)
+        cachedWidth = width
+        cachedHeight = height
+    }
+
+    private fun sharpenLuminance(input: FloatArray, output: FloatArray, width: Int, height: Int) {
+        System.arraycopy(input, 0, output, 0, input.size)
+        if (width < 3 || height < 3) return
         for (y in 1 until height - 1) {
             for (x in 1 until width - 1) {
                 val index = y * width + x
@@ -126,7 +144,6 @@ internal class DdColorizer(modelFile: java.io.File) : Closeable {
                     .coerceIn(0f, 100f)
             }
         }
-        return output
     }
 
     private fun compositeOnWhite(channel: Int, alpha: Int): Int =

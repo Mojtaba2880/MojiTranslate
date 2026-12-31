@@ -42,6 +42,8 @@ internal object AnimatedImageProcessor {
                 )
             }
 
+            // The immutable cached input was fully inspected on selection. Rechecking every
+            // pixel here duplicated a full-frame copy before the colorizer copied it again.
             repeat(reader.frameCount) { index ->
                 if (Thread.currentThread().isInterrupted) {
                     throw InterruptedException("پردازش انیمیشن لغو شد.")
@@ -49,15 +51,6 @@ internal object AnimatedImageProcessor {
                 onFrameStarted(index + 1, reader.frameCount)
                 val sourceFrame = reader.nextFrame()
                 try {
-                    val pixels = IntArray(reader.width * reader.height)
-                    sourceFrame.bitmap.getPixels(
-                        pixels, 0, reader.width, 0, 0, reader.width, reader.height
-                    )
-                    if (!GifProcessingPolicy.isGrayscale(pixels)) {
-                        throw IllegalArgumentException(
-                            "فریم " + (index + 1) + " رنگی است؛ ورودی باید سیاه‌وسفید باشد."
-                        )
-                    }
                     val colorized = colorizer.colorize(sourceFrame.bitmap)
                     try {
                         when (outputFormat) {
@@ -141,23 +134,6 @@ internal object AnimatedImageProcessor {
         }
 
         override fun close() { output.close() }
-    }
-
-    private fun isAnimatedWebP(file: File): Boolean {
-        val header = ByteArray(21)
-        var read = 0
-        file.inputStream().use { input ->
-            while (read < header.size) {
-                val count = input.read(header, read, header.size - read)
-                if (count < 0) break
-                read += count
-            }
-        }
-        return read == header.size &&
-            String(header, 0, 4, StandardCharsets.US_ASCII) == "RIFF" &&
-            String(header, 8, 4, StandardCharsets.US_ASCII) == "WEBP" &&
-            String(header, 12, 4, StandardCharsets.US_ASCII) == "VP8X" &&
-            (header[20].toInt() and 0x02) != 0
     }
 
     private fun removeFirstNetscapeLoopExtension(file: File) {
