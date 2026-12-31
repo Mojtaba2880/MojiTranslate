@@ -16,6 +16,7 @@ internal object AnimatedImageProcessor {
         outputFile: File,
         outputFormat: AnimationFormat,
         colorizer: DdColorizer,
+        upscaler: RealEsrganUpscaler,
         onStage: (message: String) -> Unit = {},
         onFrameStarted: (current: Int, total: Int) -> Unit = { _, _ -> },
         onProgress: (completed: Int, total: Int) -> Unit
@@ -23,8 +24,11 @@ internal object AnimatedImageProcessor {
         onStage("در حال باز کردن فایل و آماده‌سازی رمزگشای فریم‌ها…")
         val reader = AnimationFrameReaders.open(inputFile)
         val sourceLoopCount = reader.loopCount
-        val expectedWidth = reader.width
-        val expectedHeight = reader.height
+        val expectedWidth = Math.multiplyExact(reader.width, 2)
+        val expectedHeight = Math.multiplyExact(reader.height, 2)
+        require(GifProcessingPolicy.isSafeFrameSize(expectedWidth, expectedHeight)) {
+            "ابعاد خروجی دوبرابرشده برای حافظه گوشی بیش از حد مجاز است."
+        }
         val expectedFrameCount = reader.frameCount
         var gifWriter: GifFrameWriter? = null
         var webpWriter: AnimatedWebPWriter? = null
@@ -34,11 +38,11 @@ internal object AnimatedImageProcessor {
             onStage("رمزگشایی فریم‌ها آماده شد؛ در حال ساخت فایل خروجی…")
             when (outputFormat) {
                 AnimationFormat.GIF -> gifWriter = GifFrameWriter(
-                    outputFile, reader.width, reader.height,
+                    outputFile, expectedWidth, expectedHeight,
                     if (sourceLoopCount < 0) 0 else sourceLoopCount
                 )
                 AnimationFormat.WEBP -> webpWriter = AnimatedWebPWriter(
-                    outputFile, reader.width, reader.height, sourceLoopCount
+                    outputFile, expectedWidth, expectedHeight, sourceLoopCount
                 )
             }
 
@@ -53,9 +57,15 @@ internal object AnimatedImageProcessor {
                 try {
                     val colorized = colorizer.colorize(sourceFrame.bitmap)
                     try {
-                        when (outputFormat) {
-                            AnimationFormat.GIF -> gifWriter?.addFrame(colorized, sourceFrame.durationMs)
-                            AnimationFormat.WEBP -> webpWriter?.addFrame(colorized, sourceFrame.durationMs)
+                        onStage("فریم ${index + 1}: رنگ‌آمیزی کامل شد؛ اجرای ارتقای وضوح هوش مصنوعی ۲×…")
+                        val upscaled = upscaler.upscale(colorized)
+                        try {
+                            when (outputFormat) {
+                                AnimationFormat.GIF -> gifWriter?.addFrame(upscaled, sourceFrame.durationMs)
+                                AnimationFormat.WEBP -> webpWriter?.addFrame(upscaled, sourceFrame.durationMs)
+                            }
+                        } finally {
+                            upscaled.recycle()
                         }
                     } finally {
                         colorized.recycle()
