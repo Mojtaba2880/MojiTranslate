@@ -25,7 +25,9 @@ internal object SuperResolutionModelDownloader {
 
     fun isReady(context: Context): Boolean {
         val file = modelFile(context)
-        return file.isFile && file.length() >= 50L * 1024L * 1024L
+        val marker = File(file.parentFile, file.name + ".verified")
+        return file.isFile && file.length() >= 50L * 1024L * 1024L &&
+            marker.isFile && marker.readText().trim() == SHA256
     }
 
     fun ensureModelFile(context: Context, onProgress: (Int) -> Unit): File {
@@ -87,6 +89,7 @@ internal object SuperResolutionModelDownloader {
             temporary.delete()
             throw IllegalStateException("ثبت مدل ارتقای وضوح ناموفق بود.")
         }
+        File(parent, target.name + ".verified").writeText(SHA256)
         onProgress(100)
         return target
     }
@@ -94,8 +97,10 @@ internal object SuperResolutionModelDownloader {
     fun deleteModel(context: Context): Boolean {
         val target = modelFile(context)
         val partial = File(target.parentFile, target.name + ".part")
+        val marker = File(target.parentFile, target.name + ".verified")
         val deleted = !target.exists() || target.delete()
         partial.delete()
+        marker.delete()
         return deleted
     }
 
