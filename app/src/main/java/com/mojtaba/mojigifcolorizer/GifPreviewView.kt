@@ -5,12 +5,15 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Movie
 import android.graphics.drawable.Drawable
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import com.github.penfeizhou.animation.webp.WebPDrawable
 import java.io.File
 
 internal class GifPreviewView(context: Context) : View(context), Drawable.Callback {
+    private val uiHandler = Handler(Looper.getMainLooper())
     private var movie: Movie? = null
     private var webpDrawable: WebPDrawable? = null
     private var startedAt = 0L
@@ -96,11 +99,11 @@ internal class GifPreviewView(context: Context) : View(context), Drawable.Callba
     }
 
     override fun scheduleDrawable(who: Drawable, what: Runnable, whenMillis: Long) {
-        if (who === webpDrawable) postAtTime(what, who, whenMillis)
+        if (who === webpDrawable) uiHandler.postAtTime(what, who, whenMillis)
     }
 
     override fun unscheduleDrawable(who: Drawable, what: Runnable) {
-        if (who === webpDrawable) removeCallbacks(what)
+        if (who === webpDrawable) uiHandler.removeCallbacks(what, who)
     }
 
     override fun onAttachedToWindow() {
