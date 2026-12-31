@@ -26,6 +26,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var selectedInputFormat: AnimationFormat? = null
     @Volatile private var outputFormat = AnimationFormat.GIF
     @Volatile private var modelReady = false
+    @Volatile private var superResolutionReady = false
     @Volatile private var busy = false
 
     private lateinit var preview: GifPreviewView
@@ -62,6 +63,7 @@ class MainActivity : AppCompatActivity() {
                 View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
         modelReady = ModelDownloader.isReady(applicationContext)
+        superResolutionReady = SuperResolutionModelDownloader.isReady(applicationContext)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -102,11 +104,11 @@ class MainActivity : AppCompatActivity() {
         content.addView(chooseButton)
 
         content.addView(label(
-            "مدل سبک Mini Colorizer v3 حدود ۱۶ مگابایت است. فقط یک‌بار دانلود می‌شود؛ بعد از آن رنگ‌آمیزی بدون ارسال فایل به سرور انجام می‌شود."
+            "دو مدل روی گوشی دانلود می‌شوند: Mini Colorizer v3 برای رنگ‌آمیزی (حدود ۱۶ مگابایت) و Real-ESRGAN x2plus برای ارتقای واقعی وضوح (حدود ۶۴ مگابایت). پس از دانلود، هر دو مدل کاملاً آفلاین اجرا می‌شوند."
         ))
 
         downloadButton = actionButton(
-            if (modelReady) "مدل سبک هوش مصنوعی آماده است" else downloadButtonTitle()
+            if (modelReady && superResolutionReady) "هر دو مدل هوش مصنوعی آماده‌اند" else downloadButtonTitle()
         ) { downloadModel() }
         content.addView(downloadButton)
 
@@ -129,7 +131,7 @@ class MainActivity : AppCompatActivity() {
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
-            progress = ModelDownloader.downloadedPercent(applicationContext)
+            progress = if (modelReady && superResolutionReady) 100 else 0
         }
         content.addView(progress, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(8)
@@ -139,8 +141,8 @@ class MainActivity : AppCompatActivity() {
         })
 
         status = label(
-            if (ModelDownloader.downloadedBytes(applicationContext) > 0L && !modelReady) {
-                "دانلود قبلی کامل نشده است؛ با زدن دکمه، دریافت از همان درصد ادامه پیدا می‌کند."
+            if ((ModelDownloader.downloadedBytes(applicationContext) > 0L && !modelReady) || !superResolutionReady) {
+                "برای اجرای کامل، هر دو مدل رنگ‌آمیزی و ارتقای وضوح باید دانلود و تأیید شوند."
             } else {
                 "برای شروع، یک GIF یا WebP متحرک سیاه‌وسفید انتخاب کن."
             }
@@ -161,10 +163,10 @@ class MainActivity : AppCompatActivity() {
         content.addView(deleteModelButton)
 
         content.addView(label(
-            "رنگ‌ها پیش‌بینی هوش مصنوعی هستند و لزوماً رنگ تاریخی واقعی نیستند. وضوح پیکسلی و زمان نمایش فریم‌ها حفظ می‌شود. در GIF محدودیت ۲۵۶ رنگ هر فریم وجود دارد؛ خروجی WebP با فشرده‌سازی بااتلاف ساخته می‌شود."
+            "رنگ‌ها پیش‌بینی هوش مصنوعی هستند و لزوماً رنگ تاریخی واقعی نیستند. مدل Real-ESRGAN هر فریم را با ضریب ۲× در عرض و ارتفاع ارتقا می‌دهد؛ تعداد فریم‌ها و زمان نمایش آن‌ها حفظ می‌شود. در GIF محدودیت ۲۵۶ رنگ هر فریم وجود دارد؛ خروجی WebP با فشرده‌سازی بااتلاف ساخته می‌شود."
         ))
         content.addView(label(
-            "برای جلوگیری از فشار حافظه، حجم فایل ورودی حداکثر ۸۰ مگابایت و ابعاد هر فریم حداکثر ۴٬۱۹۴٬۳۰۴ پیکسل است. هنگام پردازش برنامه را باز نگه دار."
+            "برای جلوگیری از فشار حافظه، حجم فایل ورودی حداکثر ۸۰ مگابایت است و پس از ارتقای ۲×، ابعاد هر فریم خروجی نباید از ۴٬۱۹۴٬۳۰۴ پیکسل بیشتر شود. هنگام پردازش برنامه را باز نگه دار."
         ))
         content.addView(label(
             "تصویر فقط روی گوشی پردازش می‌شود. اینترنت فقط برای دریافت اولیه مدل لازم است."
@@ -239,40 +241,42 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun downloadModel() {
-        if (busy || modelReady) return
+        if (busy || (modelReady && superResolutionReady)) return
         setBusy(true)
-        val startingPercent = ModelDownloader.downloadedPercent(applicationContext)
-        progress.progress = startingPercent
-        status.text = if (startingPercent > 0) {
-            "ادامه دانلود مدل از " + startingPercent + "٪؛ قطع ارتباط باعث از دست رفتن فایل قبلی نمی‌شود…"
-        } else {
-            "در حال دریافت مدل هوش مصنوعی…"
-        }
+        progress.max = 100
+        progress.progress = 0
+        status.text = "در حال بررسی و دریافت مدل‌های هوش مصنوعی…"
         worker.execute {
             try {
-                ModelDownloader.ensureModelFile(applicationContext) { value ->
-                    runOnUiThread {
-                        progress.progress = value
-                        status.text = "دریافت مدل هوش مصنوعی: " + value + "٪"
+                if (!modelReady) {
+                    ModelDownloader.ensureModelFile(applicationContext) { value ->
+                        runOnUiThread {
+                            progress.progress = value / 5
+                            status.text = "دریافت مدل رنگ‌آمیزی: $value٪"
+                        }
                     }
+                    modelReady = true
+                }
+                if (!superResolutionReady) {
+                    SuperResolutionModelDownloader.ensureModelFile(applicationContext) { value ->
+                        runOnUiThread {
+                            progress.progress = 20 + value * 80 / 100
+                            status.text = "دریافت و بررسی مدل ارتقای وضوح Real-ESRGAN: $value٪"
+                        }
+                    }
+                    superResolutionReady = true
+                } else {
+                    // Re-check the pinned model hash before marking the complete model set ready.
+                    SuperResolutionModelDownloader.ensureModelFile(applicationContext) { }
                 }
                 runOnUiThread {
-                    modelReady = true
-                    status.text = "مدل سبک دانلود شد و اندازه و SHA-256 آن تأیید شد."
+                    status.text = "هر دو مدل دانلود و اعتبارسنجی شدند؛ پردازش بعدی کاملاً آفلاین است."
                     progress.progress = 100
                     setBusy(false)
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    val remainingPercent = ModelDownloader.downloadedPercent(applicationContext)
-                    progress.progress = remainingPercent
-                    status.text = if (remainingPercent > 0) {
-                        "اتصال قطع شد؛ " + remainingPercent +
-                            "٪ فایل حفظ شده است. دوباره دکمه دانلود را بزن تا از همان‌جا ادامه یابد. " +
-                            (error.message ?: "")
-                    } else {
-                        error.message ?: "دریافت مدل ناموفق بود؛ اتصال اینترنت را بررسی کن."
-                    }
+                    status.text = error.message ?: "دریافت یا اعتبارسنجی مدل‌های هوش مصنوعی ناموفق بود."
                     setBusy(false)
                 }
             }
@@ -281,7 +285,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun processAnimation() {
         val source = selectedAnimation ?: return
-        if (busy || !modelReady) return
+        if (busy || !modelReady || !superResolutionReady) return
         val chosenOutputFormat = outputFormat
         setBusy(true)
         outputAnimation?.delete()
@@ -297,33 +301,39 @@ class MainActivity : AppCompatActivity() {
                 DdColorizer(ModelDownloader.modelFile(applicationContext)) { message ->
                     runOnUiThread { status.text = message }
                 }.use { colorizer ->
-                    runOnUiThread {
-                        status.text = "مدل آماده شد؛ در حال آماده‌سازی رمزگشای انیمیشن…"
-                    }
-                    AnimatedImageProcessor.process(
-                        source,
-                        target,
-                        chosenOutputFormat,
-                        colorizer,
-                        onStage = { message ->
-                            runOnUiThread { status.text = message }
-                        },
-                        onFrameStarted = { current, total ->
-                            runOnUiThread {
-                                progress.max = total
-                                progress.progress = current - 1
-                                status.text = "در حال رنگ‌آمیزی فریم " + current +
-                                    " از " + total + "؛ پردازش این فریم ممکن است کمی طول بکشد…"
-                            }
-                        },
-                        onProgress = { complete, total ->
-                            runOnUiThread {
-                                progress.max = total
-                                progress.progress = complete
-                                status.text = "فریم " + complete + " از " + total + " رنگ‌آمیزی شد."
-                            }
+                    RealEsrganUpscaler(
+                        SuperResolutionModelDownloader.modelFile(applicationContext)
+                    ).use { upscaler ->
+                        runOnUiThread {
+                            status.text = "هر دو مدل آماده‌اند؛ در حال آماده‌سازی فریم‌ها…"
                         }
-                    )
+                        AnimatedImageProcessor.process(
+                            source,
+                            target,
+                            chosenOutputFormat,
+                            colorizer,
+                            upscaler,
+                            onStage = { message ->
+                                runOnUiThread { status.text = message }
+                            },
+                            onFrameStarted = { current, total ->
+                                runOnUiThread {
+                                    progress.max = total
+                                    progress.progress = current - 1
+                                    status.text = "در حال پردازش هوش مصنوعی فریم " + current +
+                                        " از " + total + "؛ رنگ‌آمیزی و ارتقای وضوح ۲×…"
+                                }
+                            },
+                            onProgress = { complete, total ->
+                                runOnUiThread {
+                                    progress.max = total
+                                    progress.progress = complete
+                                    status.text = "فریم " + complete + " از " + total +
+                                        " رنگ‌آمیزی و با وضوح ۲× ذخیره شد."
+                                }
+                            }
+                        )
+                    }
                 }
                 outputAnimation = target
                 runOnUiThread {
@@ -378,18 +388,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun deleteModel() {
-        if (busy || !modelReady) return
-        val deleted = ModelDownloader.deleteModel(applicationContext)
+        if (busy) return
+        val colorModelDeleted = ModelDownloader.deleteModel(applicationContext)
+        val srModelDeleted = SuperResolutionModelDownloader.deleteModel(applicationContext)
         modelReady = false
-        status.text = if (deleted) "مدل حذف شد و فضای ذخیره‌سازی آزاد شد."
-        else "حذف مدل انجام نشد."
+        superResolutionReady = false
+        status.text = if (colorModelDeleted && srModelDeleted) {
+            "هر دو مدل حذف شدند و فضای ذخیره‌سازی آزاد شد."
+        } else {
+            "حذف یکی از مدل‌ها ناموفق بود."
+        }
         updateButtons()
     }
 
-    private fun downloadButtonTitle(): String {
-        val percent = ModelDownloader.downloadedPercent(applicationContext)
-        return if (percent > 0) "ادامه دانلود مدل (" + percent + "٪)"
-        else "دانلود مدل سبک هوش مصنوعی (حدود ۱۶ مگابایت)"
+    private fun downloadButtonTitle(): String = when {
+        modelReady && !superResolutionReady ->
+            "دانلود مدل ارتقای وضوح Real-ESRGAN (حدود ۶۴ مگابایت)"
+        !modelReady && superResolutionReady ->
+            "دانلود مدل رنگ‌آمیزی Mini Colorizer (حدود ۱۶ مگابایت)"
+        else -> "دانلود دو مدل هوش مصنوعی (حدود ۸۰ مگابایت)"
     }
 
     private fun outputFormatLabel(): String =
@@ -405,15 +422,15 @@ class MainActivity : AppCompatActivity() {
     private fun updateButtons() {
         if (!::chooseButton.isInitialized) return
         chooseButton.isEnabled = !busy
-        downloadButton.isEnabled = !busy && !modelReady
-        downloadButton.text = if (modelReady) "مدل سبک هوش مصنوعی آماده است"
+        downloadButton.isEnabled = !busy && !(modelReady && superResolutionReady)
+        downloadButton.text = if (modelReady && superResolutionReady) "هر دو مدل هوش مصنوعی آماده‌اند"
         else downloadButtonTitle()
         formatButton.isEnabled = !busy
         formatButton.text = outputFormatLabel()
-        processButton.isEnabled = !busy && modelReady &&
+        processButton.isEnabled = !busy && modelReady && superResolutionReady &&
             selectedAnimation?.isFile == true && selectedInputFormat != null
         saveButton.isEnabled = !busy && outputAnimation?.isFile == true
-        deleteModelButton.isEnabled = !busy && modelReady
+        deleteModelButton.isEnabled = !busy && (modelReady || superResolutionReady)
     }
 
     private fun label(textValue: String): TextView = TextView(this).apply {
