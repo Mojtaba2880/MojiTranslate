@@ -24,11 +24,19 @@ internal object AnimatedImageProcessor {
         onStage("در حال باز کردن فایل و آماده‌سازی رمزگشای فریم‌ها…")
         val reader = AnimationFrameReaders.open(inputFile)
         val sourceLoopCount = reader.loopCount
-        val expectedWidth = Math.multiplyExact(reader.width, 2)
-        val expectedHeight = Math.multiplyExact(reader.height, 2)
-        require(GifProcessingPolicy.isSafeFrameSize(expectedWidth, expectedHeight)) {
-            "ابعاد خروجی دوبرابرشده برای حافظه گوشی بیش از حد مجاز است."
+        val outputSize = try {
+            val width = Math.multiplyExact(reader.width, 2)
+            val height = Math.multiplyExact(reader.height, 2)
+            require(GifProcessingPolicy.isSafeFrameSize(width, height)) {
+                "ابعاد خروجی دوبرابرشده برای حافظه گوشی بیش از حد مجاز است."
+            }
+            width to height
+        } catch (error: Exception) {
+            reader.close()
+            throw error
         }
+        val expectedWidth = outputSize.first
+        val expectedHeight = outputSize.second
         val expectedFrameCount = reader.frameCount
         var gifWriter: GifFrameWriter? = null
         var webpWriter: AnimatedWebPWriter? = null
