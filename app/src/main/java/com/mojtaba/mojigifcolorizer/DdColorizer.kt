@@ -36,11 +36,14 @@ internal class DdColorizer(
         // Keep a clean CPU-only fallback in case this device/runtime cannot initialize it.
         val threadCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
         val optimizedOptions = OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(threadCount)
+            // XNNPACK owns the compute-heavy operator thread pool. Avoid competing
+            // with a second multi-threaded ORT pool on the same mobile CPU.
+            setIntraOpNumThreads(1)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            addConfigEntry("session.intra_op.allow_spinning", "0")
         }
         val optimizedSession = try {
-            optimizedOptions.addXnnpack(emptyMap())
+            optimizedOptions.addXnnpack(mapOf("intra_op_num_threads" to threadCount.toString()))
             environment.createSession(modelFile.absolutePath, optimizedOptions)
         } catch (_: Exception) {
             runCatching { optimizedOptions.close() }
