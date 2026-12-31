@@ -10,10 +10,14 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.floor
 
-internal class DdColorizer(modelFile: java.io.File) : Closeable {
+internal class DdColorizer(
+    modelFile: java.io.File,
+    private val onStage: (String) -> Unit = {}
+) : Closeable {
     private val environment = OrtEnvironment.getEnvironment()
-    private val sessionOptions = OrtSession.SessionOptions()
+    private val sessionOptions: OrtSession.SessionOptions
     private val session: OrtSession
+    private val executionBackend: String
     private val inputName: String
     private val outputName: String
 
@@ -28,10 +32,34 @@ internal class DdColorizer(modelFile: java.io.File) : Closeable {
     ).order(ByteOrder.nativeOrder()).asFloatBuffer()
 
     init {
-        // Four intra-op workers suit the M33's big.LITTLE CPU without oversubscribing it.
-        sessionOptions.setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
-        sessionOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        session = environment.createSession(modelFile.absolutePath, sessionOptions)
+        // XNNPACK is the recommended optimized CPU EP for non-quantized mobile models.
+        // Keep a clean CPU-only fallback in case this device/runtime cannot initialize it.
+        val threadCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        val optimizedOptions = OrtSession.SessionOptions().apply {
+            setIntraOpNumThreads(threadCount)
+            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+        }
+        val optimizedSession = try {
+            optimizedOptions.addXnnpack(emptyMap())
+            environment.createSession(modelFile.absolutePath, optimizedOptions)
+        } catch (_: Exception) {
+            runCatching { optimizedOptions.close() }
+            null
+        }
+        if (optimizedSession != null) {
+            sessionOptions = optimizedOptions
+            session = optimizedSession
+            executionBackend = "XNNPACK"
+        } else {
+            val cpuOptions = OrtSession.SessionOptions().apply {
+                setIntraOpNumThreads(threadCount)
+                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            }
+            sessionOptions = cpuOptions
+            session = environment.createSession(modelFile.absolutePath, cpuOptions)
+            executionBackend = "CPU"
+        }
+        onStage("موتور پردازش آماده شد؛ شتاب‌دهنده: " + executionBackend)
         inputName = session.inputNames.firstOrNull()
             ?: throw IllegalStateException("مدل ورودی ندارد.")
         outputName = session.outputNames.firstOrNull()
@@ -57,6 +85,8 @@ internal class DdColorizer(modelFile: java.io.File) : Closeable {
         }
         ensureFrameBuffers(width, height)
 
+        var phaseStarted = System.nanoTime()
+        onStage("در حال آماده‌سازی ورودی مدل برای فریم…")
         source.getPixels(sourcePixels, 0, width, 0, 0, width, height)
         for (index in sourcePixels.indices) {
             val pixel = sourcePixels[index]
@@ -82,6 +112,9 @@ internal class DdColorizer(modelFile: java.io.File) : Closeable {
             }
         }
         inputBuffer.rewind()
+        onStage("آماده‌سازی ورودی مدل تمام شد؛ " + elapsedSeconds(phaseStarted) +
+            " ثانیه. در حال اجرای شبکه عصبی با " + executionBackend + "…")
+        phaseStarted = System.nanoTime()
 
         val tensor = OnnxTensor.createTensor(
             environment,
@@ -95,6 +128,8 @@ internal class DdColorizer(modelFile: java.io.File) : Closeable {
         }
 
         try {
+            onStage("اجرای شبکه عصبی تمام شد؛ " + elapsedSeconds(phaseStarted) +
+                " ثانیه. در حال بازسازی رنگ تصویر…")
             val output = result.get(0) as? OnnxTensor
                 ?: throw IllegalStateException("مدل خروجی رنگ معتبر تولید نکرد.")
             val chroma = output.floatBuffer
@@ -119,6 +154,9 @@ internal class DdColorizer(modelFile: java.io.File) : Closeable {
             result.close()
         }
     }
+
+    private fun elapsedSeconds(startedAtNanos: Long): String =
+        String.format(java.util.Locale.US, "%.2f", (System.nanoTime() - startedAtNanos) / 1_000_000_000.0)
 
     private fun ensureFrameBuffers(width: Int, height: Int) {
         if (cachedWidth == width && cachedHeight == height) return

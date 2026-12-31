@@ -294,7 +294,9 @@ class MainActivity : AppCompatActivity() {
             try {
                 val target = File(cacheDir, "moji-colorized." + chosenOutputFormat.extension)
                 target.delete()
-                DdColorizer(ModelDownloader.modelFile(applicationContext)).use { colorizer ->
+                DdColorizer(ModelDownloader.modelFile(applicationContext)) { message ->
+                    runOnUiThread { status.text = message }
+                }.use { colorizer ->
                     runOnUiThread {
                         status.text = "مدل آماده شد؛ در حال آماده‌سازی رمزگشای انیمیشن…"
                     }
