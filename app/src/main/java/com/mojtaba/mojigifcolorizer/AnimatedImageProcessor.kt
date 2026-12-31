@@ -88,20 +88,30 @@ internal object AnimatedImageProcessor {
             outputFile.delete()
             throw IllegalStateException("فایل خروجی انیمیشن ساخته نشد.")
         }
-        if (outputFormat == AnimationFormat.WEBP) {
-            val verificationReader = AnimationFrameReaders.open(outputFile)
-            try {
-                if (verificationReader.width != expectedWidth ||
-                    verificationReader.height != expectedHeight ||
-                    verificationReader.frameCount != expectedFrameCount
-                ) {
-                    throw IllegalStateException("ابعاد یا تعداد فریم‌های WebP خروجی با ورودی مطابقت ندارد.")
-                }
-                val firstFrame = verificationReader.nextFrame()
-                firstFrame.release()
-            } finally {
-                verificationReader.close()
+        // Re-open and decode every output frame for both formats. A successful encoder
+        // return alone does not prove that the saved animation is complete and readable.
+        val verificationReader = AnimationFrameReaders.open(outputFile)
+        try {
+            if (verificationReader.width != expectedWidth ||
+                verificationReader.height != expectedHeight ||
+                verificationReader.frameCount != expectedFrameCount
+            ) {
+                throw IllegalStateException("ابعاد یا تعداد فریم‌های خروجی با ورودی مطابقت ندارد.")
             }
+            repeat(verificationReader.frameCount) { index ->
+                val verifiedFrame = verificationReader.nextFrame()
+                try {
+                    if (verifiedFrame.bitmap.width != expectedWidth ||
+                        verifiedFrame.bitmap.height != expectedHeight
+                    ) {
+                        throw IllegalStateException("ابعاد فریم " + (index + 1) + " خروجی معتبر نیست.")
+                    }
+                } finally {
+                    verifiedFrame.release()
+                }
+            }
+        } finally {
+            verificationReader.close()
         }
     }
 
