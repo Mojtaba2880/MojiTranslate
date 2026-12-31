@@ -10,7 +10,7 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
 /**
- * Tiled 2x Real-ESRGAN inference. Each tile includes an 8px context border;
+ * Tiled 2x Real-ESRGAN inference. Each tile includes a 16px context border;
  * only its center is copied, avoiding seams while keeping peak tensor memory low.
  */
 internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
