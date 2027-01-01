@@ -130,10 +130,10 @@ internal class DdColorizer(
                 val my = resizeCoordinate(y, height, MODEL_SIZE)
                 for (x in 0 until width) {
                     val mx = resizeCoordinate(x, width, MODEL_SIZE)
+                    val index = y * width + x
                     val guideL = luminance[index]
                     val a = EdgeAwareChroma.sample(chroma, 0, MODEL_SIZE, mx, my, guideL, modelLuminance)
                     val b = EdgeAwareChroma.sample(chroma, plane, MODEL_SIZE, mx, my, guideL, modelLuminance)
-                    val index = y * width + x
                     outputPixels[index] = LabColorMath.labToArgb(luminance[index], a, b)
                 }
             }
