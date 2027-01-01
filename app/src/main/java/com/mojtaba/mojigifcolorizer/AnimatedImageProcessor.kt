@@ -16,7 +16,7 @@ internal object AnimatedImageProcessor {
         outputFile: File,
         outputFormat: AnimationFormat,
         colorizer: DdColorizer,
-        upscaler: RealEsrganUpscaler,
+        upscaler: RealEsrganUpscaler?,
         onStage: (message: String) -> Unit = {},
         onFrameStarted: (current: Int, total: Int) -> Unit = { _, _ -> },
         onProgress: (completed: Int, total: Int) -> Unit
@@ -24,9 +24,10 @@ internal object AnimatedImageProcessor {
         onStage("در حال باز کردن فایل و آماده‌سازی رمزگشای فریم‌ها…")
         val reader = AnimationFrameReaders.open(inputFile)
         val sourceLoopCount = reader.loopCount
+        val scale = if (upscaler == null) 1 else 2
         val outputSize = try {
-            val width = Math.multiplyExact(reader.width, 2)
-            val height = Math.multiplyExact(reader.height, 2)
+            val width = Math.multiplyExact(reader.width, scale)
+            val height = Math.multiplyExact(reader.height, scale)
             require(GifProcessingPolicy.isSafeFrameSize(width, height)) {
                 "ابعاد خروجی دوبرابرشده برای حافظه گوشی بیش از حد مجاز است."
             }
@@ -67,12 +68,17 @@ internal object AnimatedImageProcessor {
                 try {
                     val colorized = colorizer.colorize(sourceFrame.bitmap)
                     try {
-                        onStage("فریم ${index + 1}: رنگ‌آمیزی کامل شد؛ اجرای ارتقای وضوح هوش مصنوعی ۲×…")
-                        val upscaled = upscaler.upscale(colorized) { completedTiles, totalTiles ->
-                            onStage(
-                                "فریم ${index + 1}: ارتقای وضوح هوش مصنوعی ۲×؛ " +
-                                    "قطعه ${completedTiles} از ${totalTiles} تکمیل شد."
-                            )
+                        val upscaled = if (upscaler == null) {
+                            onStage("فریم ${index + 1}: رنگ‌آمیزی کامل شد؛ ذخیره در وضوح اصلی…")
+                            colorized
+                        } else {
+                            onStage("فریم ${index + 1}: رنگ‌آمیزی کامل شد؛ اجرای ارتقای وضوح هوش مصنوعی ۲×…")
+                            upscaler.upscale(colorized) { completedTiles, totalTiles ->
+                                onStage(
+                                    "فریم ${index + 1}: ارتقای وضوح هوش مصنوعی ۲×؛ " +
+                                        "قطعه ${completedTiles} از ${totalTiles} تکمیل شد."
+                                )
+                            }
                         }
                         try {
                             when (outputFormat) {
