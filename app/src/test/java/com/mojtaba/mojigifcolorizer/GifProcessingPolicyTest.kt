@@ -24,10 +24,12 @@ class GifProcessingPolicyTest {
         val first = intArrayOf(0xFF101010.toInt(), 0xFF202020.toInt())
         val identical = intArrayOf(0xFF101010.toInt(), 0xFF202020.toInt())
         val changed = intArrayOf(0xFF101010.toInt(), 0xFF202021.toInt())
-        assertTrue(GifProcessingPolicy.areIdenticalFrames(first, identical))
-        assertFalse(GifProcessingPolicy.areIdenticalFrames(first, changed))
-        assertFalse(GifProcessingPolicy.areIdenticalFrames(null, identical))
-        assertFalse(GifProcessingPolicy.areIdenticalFrames(intArrayOf(1), identical))
+        val firstFingerprint = GifProcessingPolicy.frameFingerprint(first)
+        val sameFingerprint = GifProcessingPolicy.frameFingerprint(identical)
+        val changedFingerprint = GifProcessingPolicy.frameFingerprint(changed)
+        assertTrue(GifProcessingPolicy.areFingerprintsEqual(firstFingerprint, sameFingerprint))
+        assertFalse(GifProcessingPolicy.areFingerprintsEqual(firstFingerprint, changedFingerprint))
+        assertFalse(GifProcessingPolicy.areFingerprintsEqual(null, sameFingerprint))
     }
 
     @Test
