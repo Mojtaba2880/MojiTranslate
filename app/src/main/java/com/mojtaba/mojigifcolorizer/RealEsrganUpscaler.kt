@@ -61,7 +61,10 @@ internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
         }
     }
 
-    fun upscale(source: Bitmap): Bitmap {
+    fun upscale(
+        source: Bitmap,
+        onTileProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }
+    ): Bitmap {
         val width = source.width
         val height = source.height
         val outputWidth = Math.multiplyExact(width, SCALE)
@@ -74,6 +77,8 @@ internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
         source.getPixels(sourcePixels, 0, width, 0, 0, width, height)
         val outputPixels = IntArray(outputWidth * outputHeight)
 
+        val totalTiles = ((width + CORE - 1) / CORE) * ((height + CORE - 1) / CORE)
+        var completedTiles = 0
         var coreY = 0
         while (coreY < height) {
             val coreHeight = minOf(CORE, height - coreY)
@@ -106,6 +111,8 @@ internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
                         values, outputPixels, outputWidth,
                         coreX, coreY, coreWidth, coreHeight
                     )
+                    completedTiles++
+                    onTileProgress(completedTiles, totalTiles)
                 } finally {
                     result.close()
                 }
