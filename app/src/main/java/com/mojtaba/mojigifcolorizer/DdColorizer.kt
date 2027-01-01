@@ -82,9 +82,14 @@ internal class DdColorizer(
         ensureFrameBuffers(width, height)
         var started = System.nanoTime()
         onStage("در حال آماده‌سازی ورودی مدل سبک برای فریم…")
-        val framePixels = preparedPixels ?: sourcePixels
+        val framePixels = if (preparedPixels != null) {
+            preparedPixels
+        } else {
+            if (sourcePixels.size != width * height) sourcePixels = IntArray(width * height)
+            source.getPixels(sourcePixels, 0, width, 0, 0, width, height)
+            sourcePixels
+        }
         require(framePixels.size == width * height) { "بافر پیکسل فریم با ابعاد تصویر سازگار نیست." }
-        if (preparedPixels == null) source.getPixels(framePixels, 0, width, 0, 0, width, height)
         for (i in framePixels.indices) {
             val pixel = framePixels[i]
             val alpha = (pixel ushr 24) and 0xFF
@@ -140,7 +145,6 @@ internal class DdColorizer(
     private fun ensureFrameBuffers(width: Int, height: Int) {
         if (cachedWidth == width && cachedHeight == height) return
         val size = Math.multiplyExact(width, height)
-        sourcePixels = IntArray(size)
         luminance = FloatArray(size)
         outputPixels = IntArray(size)
         enhancedLuma = FloatArray(size)
