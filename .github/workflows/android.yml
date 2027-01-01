@@ -1,4 +1,5 @@
 name: Moji GIF and WebP Colorizer Android APK
+# Version 1.5.2 build includes edge-aware chroma reconstruction and adaptive SR tiles.
 
 on:
   push:
