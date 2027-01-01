@@ -68,7 +68,12 @@ internal object AnimatedImageProcessor {
                     val colorized = colorizer.colorize(sourceFrame.bitmap)
                     try {
                         onStage("فریم ${index + 1}: رنگ‌آمیزی کامل شد؛ اجرای ارتقای وضوح هوش مصنوعی ۲×…")
-                        val upscaled = upscaler.upscale(colorized)
+                        val upscaled = upscaler.upscale(colorized) { completedTiles, totalTiles ->
+                            onStage(
+                                "فریم ${index + 1}: ارتقای وضوح هوش مصنوعی ۲×؛ " +
+                                    "قطعه ${completedTiles} از ${totalTiles} تکمیل شد."
+                            )
+                        }
                         try {
                             when (outputFormat) {
                                 AnimationFormat.GIF -> gifWriter?.addFrame(upscaled, sourceFrame.durationMs)
