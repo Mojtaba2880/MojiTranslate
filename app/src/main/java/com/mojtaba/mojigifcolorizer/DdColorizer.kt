@@ -27,6 +27,7 @@ internal class DdColorizer(
     private var luminance = FloatArray(0)
     private var outputPixels = IntArray(0)
     private var enhancedLuma = FloatArray(0)
+    private val modelLuminance = FloatArray(MODEL_SIZE * MODEL_SIZE)
     private val inputBuffer: FloatBuffer = java.nio.ByteBuffer.allocateDirect(
         MODEL_SIZE * MODEL_SIZE * Float.SIZE_BYTES
     ).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -103,7 +104,10 @@ internal class DdColorizer(
             val sy = resizeCoordinate(y, MODEL_SIZE, height)
             for (x in 0 until MODEL_SIZE) {
                 val sx = resizeCoordinate(x, MODEL_SIZE, width)
-                inputBuffer.put(y * MODEL_SIZE + x, sample(luminance, width, height, sx, sy) / 50f - 1f)
+                val modelL = sample(luminance, width, height, sx, sy)
+                val modelIndex = y * MODEL_SIZE + x
+                modelLuminance[modelIndex] = modelL
+                inputBuffer.put(modelIndex, modelL / 50f - 1f)
             }
         }
         inputBuffer.rewind()
@@ -126,8 +130,9 @@ internal class DdColorizer(
                 val my = resizeCoordinate(y, height, MODEL_SIZE)
                 for (x in 0 until width) {
                     val mx = resizeCoordinate(x, width, MODEL_SIZE)
-                    val a = sample(chroma, 0, MODEL_SIZE, mx, my)
-                    val b = sample(chroma, plane, MODEL_SIZE, mx, my)
+                    val guideL = luminance[index]
+                    val a = EdgeAwareChroma.sample(chroma, 0, MODEL_SIZE, mx, my, guideL, modelLuminance)
+                    val b = EdgeAwareChroma.sample(chroma, plane, MODEL_SIZE, mx, my, guideL, modelLuminance)
                     val index = y * width + x
                     outputPixels[index] = LabColorMath.labToArgb(luminance[index], a, b)
                 }

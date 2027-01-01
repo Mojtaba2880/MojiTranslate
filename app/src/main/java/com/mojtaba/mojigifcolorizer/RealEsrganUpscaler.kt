@@ -20,9 +20,10 @@ internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
     private val inputName: String
     private val outputName: String
 
-    private val inputBuffer: FloatBuffer = java.nio.ByteBuffer.allocateDirect(
-        TILE * TILE * 3 * Float.SIZE_BYTES
-    ).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private val tileSize: Int
+    private val coreSize: Int
+    private val outputTile: Int
+    private val inputBuffer: FloatBuffer
 
     init {
         val optimized = OrtSession.SessionOptions().apply {
@@ -59,6 +60,24 @@ internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
             outputShape.size == 4 && outputShape[1] == 3L) {
             "ساختار RGB مدل Real-ESRGAN با برنامه سازگار نیست."
         }
+        val declaredHeight = inputShape[2]
+        val declaredWidth = inputShape[3]
+        require(declaredHeight == declaredWidth || declaredHeight <= 0L || declaredWidth <= 0L) {
+            "ورودی مدل Real-ESRGAN باید مربعی باشد."
+        }
+        // Larger tiles reduce inference calls when the exported graph supports dynamic shapes.
+        tileSize = if (declaredHeight > 0L && declaredWidth > 0L) declaredHeight.toInt() else 256
+        require(tileSize >= BORDER * 2 + 16) { "اندازه ورودی مدل Real-ESRGAN برای قطعه‌بندی کافی نیست." }
+        outputTile = tileSize * SCALE
+        if (outputShape[2] > 0L && outputShape[2] != outputTile.toLong()) {
+            throw IllegalArgumentException("اندازه خروجی مدل Real-ESRGAN با مقیاس دوبرابر سازگار نیست.")
+        }
+        if (outputShape[3] > 0L && outputShape[3] != outputTile.toLong()) {
+            throw IllegalArgumentException("اندازه خروجی مدل Real-ESRGAN با مقیاس دوبرابر سازگار نیست.")
+        }
+        coreSize = tileSize - BORDER * 2
+        inputBuffer = java.nio.ByteBuffer.allocateDirect(tileSize * tileSize * 3 * Float.SIZE_BYTES)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
     }
 
     fun upscale(
@@ -77,21 +96,21 @@ internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
         source.getPixels(sourcePixels, 0, width, 0, 0, width, height)
         val outputPixels = IntArray(outputWidth * outputHeight)
 
-        val totalTiles = ((width + CORE - 1) / CORE) * ((height + CORE - 1) / CORE)
+        val totalTiles = ((width + coreSize - 1) / coreSize) * ((height + coreSize - 1) / coreSize)
         var completedTiles = 0
         var coreY = 0
         while (coreY < height) {
-            val coreHeight = minOf(CORE, height - coreY)
+            val coreHeight = minOf(coreSize, height - coreY)
             var coreX = 0
             while (coreX < width) {
                 if (Thread.currentThread().isInterrupted) {
                     throw InterruptedException("ارتقای وضوح انیمیشن لغو شد.")
                 }
-                val coreWidth = minOf(CORE, width - coreX)
+                val coreWidth = minOf(coreSize, width - coreX)
                 fillInputTile(sourcePixels, width, height, coreX, coreY)
                 inputBuffer.rewind()
                 val tensor = OnnxTensor.createTensor(
-                    environment, inputBuffer, longArrayOf(1, 3, TILE.toLong(), TILE.toLong())
+                    environment, inputBuffer, longArrayOf(1, 3, tileSize.toLong(), tileSize.toLong())
                 )
                 val result = try {
                     session.run(mapOf(inputName to tensor))
@@ -103,7 +122,7 @@ internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
                         ?: error("مدل Real-ESRGAN خروجی معتبر تولید نکرد.")
                     val values = output.floatBuffer
                         ?: error("خروجی مدل Real-ESRGAN از نوع float نیست.")
-                    val outputPlane = OUTPUT_TILE * OUTPUT_TILE
+                    val outputPlane = outputTile * outputTile
                     require(values.capacity() >= outputPlane * 3) {
                         "ابعاد خروجی مدل Real-ESRGAN با اندازه مورد انتظار سازگار نیست."
                     }
@@ -132,13 +151,13 @@ internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
     ) {
         val originX = coreX - BORDER
         val originY = coreY - BORDER
-        val plane = TILE * TILE
-        for (y in 0 until TILE) {
+        val plane = tileSize * tileSize
+        for (y in 0 until tileSize) {
             val sourceY = (originY + y).coerceIn(0, height - 1)
-            for (x in 0 until TILE) {
+            for (x in 0 until tileSize) {
                 val sourceX = (originX + x).coerceIn(0, width - 1)
                 val pixel = pixels[sourceY * width + sourceX]
-                val index = y * TILE + x
+                val index = y * tileSize + x
                 inputBuffer.put(index, ((pixel ushr 16) and 0xFF) / 255f)
                 inputBuffer.put(plane + index, ((pixel ushr 8) and 0xFF) / 255f)
                 inputBuffer.put(plane * 2 + index, (pixel and 0xFF) / 255f)
@@ -155,13 +174,13 @@ internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
         coreWidth: Int,
         coreHeight: Int
     ) {
-        val plane = OUTPUT_TILE * OUTPUT_TILE
+        val plane = outputTile * outputTile
         val sourceOffset = BORDER * SCALE
         for (y in 0 until coreHeight * SCALE) {
             val sourceY = sourceOffset + y
             val destinationY = (coreY * SCALE + y) * outputWidth + coreX * SCALE
             for (x in 0 until coreWidth * SCALE) {
-                val sourceIndex = sourceY * OUTPUT_TILE + sourceOffset + x
+                val sourceIndex = sourceY * outputTile + sourceOffset + x
                 val red = (values.get(sourceIndex).coerceIn(0f, 1f) * 255f + 0.5f).toInt()
                 val green = (values.get(plane + sourceIndex).coerceIn(0f, 1f) * 255f + 0.5f).toInt()
                 val blue = (values.get(plane * 2 + sourceIndex).coerceIn(0f, 1f) * 255f + 0.5f).toInt()
@@ -178,9 +197,6 @@ internal class RealEsrganUpscaler(modelFile: java.io.File) : Closeable {
 
     private companion object {
         const val SCALE = 2
-        const val TILE = 128
-        const val CORE = 96
         const val BORDER = 16
-        const val OUTPUT_TILE = TILE * SCALE
     }
 }
