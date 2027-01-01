@@ -21,8 +21,22 @@ internal object GifProcessingPolicy {
         return samples > 0 && spreadSum.toDouble() / samples <= GRAYSCALE_SPREAD_LIMIT
     }
 
-    fun areIdenticalFrames(previous: IntArray?, current: IntArray): Boolean =
-        previous != null && previous.size == current.size && previous.contentEquals(current)
+    fun frameFingerprint(pixels: IntArray): ByteArray {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val chunk = java.nio.ByteBuffer.allocate(8192).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (pixel in pixels) {
+            if (chunk.remaining() < Int.SIZE_BYTES) {
+                digest.update(chunk.array(), 0, chunk.position())
+                chunk.clear()
+            }
+            chunk.putInt(pixel)
+        }
+        if (chunk.position() > 0) digest.update(chunk.array(), 0, chunk.position())
+        return digest.digest()
+    }
+
+    fun areFingerprintsEqual(previous: ByteArray?, current: ByteArray): Boolean =
+        previous != null && java.security.MessageDigest.isEqual(previous, current)
 
     fun normalizedDelay(delayMs: Int): Int = delayMs.coerceIn(20, 10_000)
 
