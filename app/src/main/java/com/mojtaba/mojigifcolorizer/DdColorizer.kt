@@ -73,7 +73,7 @@ internal class DdColorizer(
         onStage("مدل سبک Mini Colorizer آماده شد؛ موتور اجرا: $executionBackend")
     }
 
-    fun colorize(source: Bitmap): Bitmap {
+    fun colorize(source: Bitmap, preparedPixels: IntArray? = null): Bitmap {
         val width = source.width
         val height = source.height
         require(GifProcessingPolicy.isSafeFrameSize(width, height)) {
@@ -82,9 +82,11 @@ internal class DdColorizer(
         ensureFrameBuffers(width, height)
         var started = System.nanoTime()
         onStage("در حال آماده‌سازی ورودی مدل سبک برای فریم…")
-        source.getPixels(sourcePixels, 0, width, 0, 0, width, height)
-        for (i in sourcePixels.indices) {
-            val pixel = sourcePixels[i]
+        val framePixels = preparedPixels ?: sourcePixels
+        require(framePixels.size == width * height) { "بافر پیکسل فریم با ابعاد تصویر سازگار نیست." }
+        if (preparedPixels == null) source.getPixels(framePixels, 0, width, 0, 0, width, height)
+        for (i in framePixels.indices) {
+            val pixel = framePixels[i]
             val alpha = (pixel ushr 24) and 0xFF
             val red = compositeOnWhite((pixel ushr 16) and 0xFF, alpha)
             val green = compositeOnWhite((pixel ushr 8) and 0xFF, alpha)
