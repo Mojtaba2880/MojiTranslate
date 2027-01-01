@@ -20,6 +20,17 @@ class GifProcessingPolicyTest {
     }
 
     @Test
+    fun exactFrameReuseRequiresEveryPixelToMatch() {
+        val first = intArrayOf(0xFF101010.toInt(), 0xFF202020.toInt())
+        val identical = intArrayOf(0xFF101010.toInt(), 0xFF202020.toInt())
+        val changed = intArrayOf(0xFF101010.toInt(), 0xFF202021.toInt())
+        assertTrue(GifProcessingPolicy.areIdenticalFrames(first, identical))
+        assertFalse(GifProcessingPolicy.areIdenticalFrames(first, changed))
+        assertFalse(GifProcessingPolicy.areIdenticalFrames(null, identical))
+        assertFalse(GifProcessingPolicy.areIdenticalFrames(intArrayOf(1), identical))
+    }
+
+    @Test
     fun frameDelayIsKeptWithinGifSafeLimits() {
         assertEquals(20, GifProcessingPolicy.normalizedDelay(0))
         assertEquals(80, GifProcessingPolicy.normalizedDelay(80))
