@@ -12,20 +12,26 @@ internal class ExactFrameReuseCache : Closeable {
     private var width = 0
     private var height = 0
     private var currentPixels = IntArray(0)
-    private var previousPixels: IntArray? = null
+    private var previousFingerprint: ByteArray? = null
     private var cachedOutput: Bitmap? = null
+    private var currentFingerprint = ByteArray(0)
 
     fun find(source: Bitmap): Bitmap? {
         ensureSize(source.width, source.height)
         source.getPixels(currentPixels, 0, width, 0, 0, width, height)
-        val previous = previousPixels ?: return null
-        return if (GifProcessingPolicy.areIdenticalFrames(previous, currentPixels)) cachedOutput else null
+        val fingerprint = GifProcessingPolicy.frameFingerprint(currentPixels)
+        return if (GifProcessingPolicy.areFingerprintsEqual(previousFingerprint, fingerprint)) {
+            cachedOutput
+        } else {
+            currentFingerprint = fingerprint
+            null
+        }
     }
 
     fun sourcePixels(): IntArray = currentPixels
 
     fun remember(output: Bitmap) {
-        previousPixels = currentPixels.copyOf()
+        previousFingerprint = currentFingerprint.copyOf()
         cachedOutput?.takeIf { it !== output && !it.isRecycled }?.recycle()
         cachedOutput = output
     }
@@ -36,14 +42,14 @@ internal class ExactFrameReuseCache : Closeable {
         width = newWidth
         height = newHeight
         currentPixels = IntArray(Math.multiplyExact(width, height))
-        previousPixels = null
+        previousFingerprint = null
         cachedOutput = null
     }
 
     override fun close() {
         cachedOutput?.takeIf { !it.isRecycled }?.recycle()
         cachedOutput = null
-        previousPixels = null
+        previousFingerprint = null
         currentPixels = IntArray(0)
         width = 0
         height = 0
