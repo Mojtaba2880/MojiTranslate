@@ -22,7 +22,7 @@ internal object DiagnosticLog {
                     "App: " + appVersion + "\n" +
                     "Device: " + Build.MANUFACTURER + " " + Build.MODEL + "\n" +
                     "Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n" +
-                    "Input: " + input.format.title + ", " + input.width + "x" + input.height +\n" +
+                    "Input: " + input.format.title + ", " + input.width + "x" + input.height + "\\n" +
                     "Frames: " + input.frameCount + "\n" +
                     "Duration: " + input.totalDurationMs + " ms\n" +
                     "Mode: " + mode + "\n" +
