@@ -56,45 +56,58 @@ internal object AnimatedImageProcessor {
                 )
             }
 
-            // The immutable cached input was fully inspected on selection. Rechecking every
-            // pixel here duplicated a full-frame copy before the colorizer copied it again.
-            repeat(reader.frameCount) { index ->
-                if (Thread.currentThread().isInterrupted) {
-                    throw InterruptedException("پردازش انیمیشن لغو شد.")
-                }
-                onFrameStarted(index + 1, reader.frameCount)
-                val sourceFrame = reader.nextFrame()
-                encodedDurationMs += sourceFrame.durationMs.toLong()
-                try {
-                    val colorized = colorizer.colorize(sourceFrame.bitmap)
+            // Exact duplicate frames reuse the previous fully processed bitmap. This
+            // skips both neural models for unchanged frames while retaining every frame
+            // and its original duration in the output animation.
+            val frameReuseCache = ExactFrameReuseCache()
+            try {
+                repeat(reader.frameCount) { index ->
+                    if (Thread.currentThread().isInterrupted) {
+                        throw InterruptedException("پردازش انیمیشن لغو شد.")
+                    }
+                    onFrameStarted(index + 1, reader.frameCount)
+                    val sourceFrame = reader.nextFrame()
+                    encodedDurationMs += sourceFrame.durationMs.toLong()
                     try {
-                        val upscaled = if (upscaler == null) {
-                            onStage("فریم ${index + 1}: رنگ‌آمیزی کامل شد؛ ذخیره در وضوح اصلی…")
-                            colorized
+                        val reused = frameReuseCache.find(sourceFrame.bitmap)
+                        val processed = if (reused != null) {
+                            onStage("فریم ${index + 1}: تصویر دقیقاً با فریم قبلی یکسان است؛ استفادهٔ مجدد از نتیجهٔ پردازش‌شده…")
+                            reused
                         } else {
-                            onStage("فریم ${index + 1}: رنگ‌آمیزی کامل شد؛ اجرای ارتقای وضوح هوش مصنوعی ۲×…")
-                            upscaler.upscale(colorized) { completedTiles, totalTiles ->
-                                onStage(
-                                    "فریم ${index + 1}: ارتقای وضوح هوش مصنوعی ۲×؛ " +
-                                        "قطعه ${completedTiles} از ${totalTiles} تکمیل شد."
-                                )
+                            val colorized = colorizer.colorize(
+                                sourceFrame.bitmap,
+                                frameReuseCache.sourcePixels()
+                            )
+                            if (upscaler == null) {
+                                frameReuseCache.remember(colorized)
+                                colorized
+                            } else {
+                                try {
+                                    onStage("فریم ${index + 1}: رنگ‌آمیزی کامل شد؛ اجرای ارتقای وضوح هوش مصنوعی ۲×…")
+                                    val upscaled = upscaler.upscale(colorized) { completedTiles, totalTiles ->
+                                        onStage(
+                                            "فریم ${index + 1}: ارتقای وضوح هوش مصنوعی ۲×؛ " +
+                                                "قطعه ${completedTiles} از ${totalTiles} تکمیل شد."
+                                        )
+                                    }
+                                    frameReuseCache.remember(upscaled)
+                                    upscaled
+                                } finally {
+                                    colorized.recycle()
+                                }
                             }
                         }
-                        try {
-                            when (outputFormat) {
-                                AnimationFormat.GIF -> gifWriter?.addFrame(upscaled, sourceFrame.durationMs)
-                                AnimationFormat.WEBP -> webpWriter?.addFrame(upscaled, sourceFrame.durationMs)
-                            }
-                        } finally {
-                            if (upscaled !== colorized) upscaled.recycle()
+                        when (outputFormat) {
+                            AnimationFormat.GIF -> gifWriter?.addFrame(processed, sourceFrame.durationMs)
+                            AnimationFormat.WEBP -> webpWriter?.addFrame(processed, sourceFrame.durationMs)
                         }
                     } finally {
-                        colorized.recycle()
+                        sourceFrame.release()
                     }
-                } finally {
-                    sourceFrame.release()
+                    onProgress(index + 1, reader.frameCount)
                 }
-                onProgress(index + 1, reader.frameCount)
+            } finally {
+                frameReuseCache.close()
             }
 
             when (outputFormat) {
