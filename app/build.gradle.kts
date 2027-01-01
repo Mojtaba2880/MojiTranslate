@@ -11,8 +11,8 @@ android {
         applicationId = "com.mojtaba.mojigifcolorizer"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.5.0"
+        versionCode = 9
+        versionName = "1.5.1"
         ndk { abiFilters += setOf("arm64-v8a") }
     }
 
