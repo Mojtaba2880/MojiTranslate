@@ -27,6 +27,8 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var outputFormat = AnimationFormat.GIF
     @Volatile private var modelReady = false
     @Volatile private var superResolutionReady = false
+    @Volatile private var upscaleEnabled = false
+    @Volatile private var selectedMetadata: AnimationMetadata? = null
     @Volatile private var busy = false
 
     private lateinit var preview: GifPreviewView
@@ -39,6 +41,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var processButton: Button
     private lateinit var saveButton: Button
     private lateinit var deleteModelButton: Button
+    private lateinit var modeButton: Button
+    private lateinit var diagnosticButton: Button
 
     private val openAnimation =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -52,6 +56,10 @@ class MainActivity : AppCompatActivity() {
     private val createWebP = registerForActivityResult(
         ActivityResultContracts.CreateDocument("image/webp")
     ) { uri -> if (uri != null) saveOutputAnimation(uri) }
+
+    private val createDiagnostic = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri -> if (uri != null) saveDiagnosticReport(uri) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -126,6 +134,16 @@ class MainActivity : AppCompatActivity() {
         }
         content.addView(formatButton)
 
+        modeButton = actionButton(processingModeLabel()) {
+            if (!busy) {
+                upscaleEnabled = !upscaleEnabled
+                modeButton.text = processingModeLabel()
+                processButton.text = processButtonLabel()
+                updateButtons()
+            }
+        }
+        content.addView(modeButton)
+
         processButton = actionButton("شروع رنگ‌آمیزی و ارتقای وضوح ۲×") { processAnimation() }
         content.addView(processButton)
 
@@ -156,6 +174,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         content.addView(saveButton)
+
+        diagnosticButton = actionButton("ذخیره گزارش عیب‌یابی برای ارسال") {
+            if (!busy) createDiagnostic.launch("MojiGifColorizer-diagnostics.txt")
+        }
+        content.addView(diagnosticButton)
 
         deleteModelButton = actionButton("حذف هر دو مدل دانلودشده و آزادسازی فضا") {
             deleteModel()
@@ -215,6 +238,7 @@ class MainActivity : AppCompatActivity() {
                 val old = selectedAnimation
                 selectedAnimation = temporary
                 selectedInputFormat = metadata.format
+                selectedMetadata = metadata
                 outputAnimation?.delete()
                 outputAnimation = null
                 old?.delete()
@@ -287,27 +311,43 @@ class MainActivity : AppCompatActivity() {
 
     private fun processAnimation() {
         val source = selectedAnimation ?: return
-        if (busy || !modelReady || !superResolutionReady) return
+        if (busy || !modelReady || (upscaleEnabled && !superResolutionReady)) return
         val chosenOutputFormat = outputFormat
+        val chosenUpscale = upscaleEnabled
+        val metadata = selectedMetadata ?: AnimationFrameReaders.inspect(source)
+        DiagnosticLog.start(
+            cacheDir,
+            packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown",
+            metadata,
+            if (chosenUpscale) "COLORIZE_PLUS_AI_2X" else "FAST_COLORIZE_ONLY"
+        )
         setBusy(true)
         outputAnimation?.delete()
         outputAnimation = null
         progress.max = 100
         progress.progress = 0
         status.text = "در حال راه‌اندازی موتور هوش مصنوعی و بارگذاری مدل…"
+        DiagnosticLog.event(cacheDir, "PROCESS_INIT output=" + chosenOutputFormat.title +
+            " upscale2x=" + chosenUpscale)
 
         worker.execute {
             try {
                 val target = File(cacheDir, "moji-colorized." + chosenOutputFormat.extension)
                 target.delete()
                 DdColorizer(ModelDownloader.modelFile(applicationContext)) { message ->
+                    DiagnosticLog.event(cacheDir, "COLORIZER " + message)
                     runOnUiThread { status.text = message }
                 }.use { colorizer ->
-                    RealEsrganUpscaler(
-                        SuperResolutionModelDownloader.modelFile(applicationContext)
-                    ).use { upscaler ->
+                    val upscaler = if (chosenUpscale) {
+                        RealEsrganUpscaler(SuperResolutionModelDownloader.modelFile(applicationContext))
+                    } else null
+                    try {
                         runOnUiThread {
-                            status.text = "هر دو مدل آماده‌اند؛ در حال آماده‌سازی فریم‌ها…"
+                            status.text = if (chosenUpscale) {
+                                "مدل‌ها آماده‌اند؛ پردازش با ارتقای وضوح ۲× آغاز شد…"
+                            } else {
+                                "حالت سریع فعال است؛ رنگ‌آمیزی بدون ارتقای وضوح ۲× آغاز شد…"
+                            }
                         }
                         AnimatedImageProcessor.process(
                             source,
@@ -316,47 +356,61 @@ class MainActivity : AppCompatActivity() {
                             colorizer,
                             upscaler,
                             onStage = { message ->
+                                DiagnosticLog.event(cacheDir, "STAGE " + message)
                                 runOnUiThread { status.text = message }
                             },
                             onFrameStarted = { current, total ->
+                                DiagnosticLog.event(cacheDir, "FRAME_START " + current + "/" + total)
                                 runOnUiThread {
                                     progress.max = total
                                     progress.progress = current - 1
-                                    status.text = "در حال پردازش هوش مصنوعی فریم " + current +
-                                        " از " + total + "؛ رنگ‌آمیزی و ارتقای وضوح ۲×…"
+                                    status.text = "در حال رنگ‌آمیزی فریم " + current + " از " + total +
+                                        if (chosenUpscale) " و ارتقای وضوح ۲×…" else "…"
                                 }
                             },
                             onProgress = { complete, total ->
+                                DiagnosticLog.event(cacheDir, "FRAME_DONE " + complete + "/" + total)
                                 runOnUiThread {
                                     progress.max = total
                                     progress.progress = complete
                                     status.text = "فریم " + complete + " از " + total +
-                                        " رنگ‌آمیزی و با وضوح ۲× ذخیره شد."
+                                        if (chosenUpscale) " رنگی و با وضوح ۲× ذخیره شد." else " رنگ‌آمیزی و ذخیره شد."
                                 }
                             }
                         )
+                    } finally {
+                        upscaler?.close()
                     }
                 }
+                DiagnosticLog.event(cacheDir, "PROCESS_SUCCESS outputBytes=" + target.length())
                 outputAnimation = target
                 runOnUiThread {
                     preview.show(target, chosenOutputFormat)
-                    status.text = "تمام فریم‌ها رنگ‌آمیزی و با هوش مصنوعی ۲× ارتقای وضوح شدند؛ خروجی " +
-                        chosenOutputFormat.title + " آماده ذخیره است."
+                    status.text = if (chosenUpscale) {
+                        "تمام فریم‌ها رنگ‌آمیزی و با هوش مصنوعی ۲× ارتقای وضوح شدند؛ خروجی " +
+                            chosenOutputFormat.title + " آماده ذخیره است."
+                    } else {
+                        "رنگ‌آمیزی تمام فریم‌ها کامل شد؛ خروجی " + chosenOutputFormat.title +
+                            " با وضوح اصلی آماده ذخیره است."
+                    }
                     progress.progress = progress.max
                     setBusy(false)
                 }
             } catch (error: OutOfMemoryError) {
+                DiagnosticLog.failure(cacheDir, error)
                 runOnUiThread {
                     status.text = "حافظه کافی برای پردازش این انیمیشن وجود ندارد. برنامه را ببند و دوباره باز کن؛ اگر تکرار شد، فایل سبک‌تری انتخاب کن."
                     setBusy(false)
                 }
             } catch (error: LinkageError) {
+                DiagnosticLog.failure(cacheDir, error)
                 runOnUiThread {
                     status.text = "کتابخانه بومی موتور هوش مصنوعی بارگذاری نشد: " +
                         (error.message ?: error.javaClass.simpleName)
                     setBusy(false)
                 }
             } catch (error: Exception) {
+                DiagnosticLog.failure(cacheDir, error)
                 runOnUiThread {
                     status.text = error.message ?: "رنگ‌آمیزی انیمیشن ناموفق بود."
                     setBusy(false)
@@ -389,6 +443,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun saveDiagnosticReport(destination: Uri) {
+        val report = DiagnosticLog.reportFile(cacheDir)
+        if (!report.isFile) {
+            status.text = "هنوز گزارشی ثبت نشده است؛ ابتدا یک پردازش انجام بده."
+            return
+        }
+        setBusy(true)
+        worker.execute {
+            try {
+                contentResolver.openOutputStream(destination)?.use { sink ->
+                    report.inputStream().use { input -> input.copyTo(sink) }
+                } ?: throw IllegalStateException("ساخت فایل گزارش ممکن نیست.")
+                runOnUiThread {
+                    status.text = "گزارش عیب‌یابی ذخیره شد؛ می‌توانی همان فایل متنی را برای بررسی ارسال کنی."
+                    setBusy(false)
+                }
+            } catch (error: Exception) {
+                DiagnosticLog.failure(cacheDir, error)
+                runOnUiThread {
+                    status.text = error.message ?: "ذخیره گزارش ناموفق بود."
+                    setBusy(false)
+                }
+            }
+        }
+    }
+
     private fun deleteModel() {
         if (busy) return
         val colorModelDeleted = ModelDownloader.deleteModel(applicationContext)
@@ -414,6 +494,14 @@ class MainActivity : AppCompatActivity() {
     private fun outputFormatLabel(): String =
         "فرمت خروجی: " + outputFormat.title + " (برای تغییر لمس کن)"
 
+    private fun processingModeLabel(): String =
+        if (upscaleEnabled) "حالت فعلی: کیفیت بالاتر (رنگ‌آمیزی + ارتقای AI دوبرابر)؛ لمس برای سرعت بیشتر"
+        else "حالت فعلی: سریع‌تر (فقط رنگ‌آمیزی)؛ لمس برای ارتقای AI دوبرابر"
+
+    private fun processButtonLabel(): String =
+        if (upscaleEnabled) "شروع رنگ‌آمیزی + ارتقای وضوح AI دوبرابر"
+        else "شروع رنگ‌آمیزی سریع"
+
     private fun setBusy(value: Boolean) {
         busy = value
         if (value) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -429,8 +517,12 @@ class MainActivity : AppCompatActivity() {
         else downloadButtonTitle()
         formatButton.isEnabled = !busy
         formatButton.text = outputFormatLabel()
-        processButton.isEnabled = !busy && modelReady && superResolutionReady &&
+        modeButton.text = processingModeLabel()
+        processButton.text = processButtonLabel()
+        processButton.isEnabled = !busy && modelReady && (!upscaleEnabled || superResolutionReady) &&
             selectedAnimation?.isFile == true && selectedInputFormat != null
+        modeButton.isEnabled = !busy
+        diagnosticButton.isEnabled = !busy
         saveButton.isEnabled = !busy && outputAnimation?.isFile == true
         deleteModelButton.isEnabled = !busy && (modelReady || superResolutionReady)
     }
