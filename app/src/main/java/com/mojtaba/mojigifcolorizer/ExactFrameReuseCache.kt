@@ -19,7 +19,7 @@ internal class ExactFrameReuseCache : Closeable {
         ensureSize(source.width, source.height)
         source.getPixels(currentPixels, 0, width, 0, 0, width, height)
         val previous = previousPixels ?: return null
-        return if (previous.contentEquals(currentPixels)) cachedOutput else null
+        return if (GifProcessingPolicy.areIdenticalFrames(previous, currentPixels)) cachedOutput else null
     }
 
     fun sourcePixels(): IntArray = currentPixels
