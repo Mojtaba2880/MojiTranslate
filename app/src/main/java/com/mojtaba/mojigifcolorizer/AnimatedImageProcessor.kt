@@ -86,7 +86,7 @@ internal object AnimatedImageProcessor {
                                 AnimationFormat.WEBP -> webpWriter?.addFrame(upscaled, sourceFrame.durationMs)
                             }
                         } finally {
-                            upscaled.recycle()
+                            if (upscaled !== colorized) upscaled.recycle()
                         }
                     } finally {
                         colorized.recycle()
