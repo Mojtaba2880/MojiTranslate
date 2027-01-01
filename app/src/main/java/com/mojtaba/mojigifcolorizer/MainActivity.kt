@@ -192,7 +192,7 @@ class MainActivity : AppCompatActivity() {
             "برای جلوگیری از فشار حافظه، حجم فایل ورودی حداکثر ۸۰ مگابایت است و پس از ارتقای ۲×، ابعاد هر فریم خروجی نباید از ۴٬۱۹۴٬۳۰۴ پیکسل بیشتر شود. هنگام پردازش برنامه را باز نگه دار."
         ))
         content.addView(label(
-            "تصویر فقط روی گوشی پردازش می‌شود. اینترنت فقط برای دریافت اولیه مدل لازم است."
+            "حالت سریع فقط مدل رنگ‌آمیزی را اجرا می‌کند و بسیار سبک‌تر است؛ حالت کیفیت بالاتر علاوه بر آن، ارتقای وضوح AI دوبرابر را برای تک‌تک فریم‌ها اجرا می‌کند و زمان بیشتری می‌برد. پردازش فعلاً کاملاً روی گوشی انجام می‌شود."
         ))
 
         setContentView(scroll)
@@ -349,6 +349,7 @@ class MainActivity : AppCompatActivity() {
                                 "حالت سریع فعال است؛ رنگ‌آمیزی بدون ارتقای وضوح ۲× آغاز شد…"
                             }
                         }
+                        var frameStartedAt = 0L
                         AnimatedImageProcessor.process(
                             source,
                             target,
@@ -360,6 +361,7 @@ class MainActivity : AppCompatActivity() {
                                 runOnUiThread { status.text = message }
                             },
                             onFrameStarted = { current, total ->
+                                frameStartedAt = System.nanoTime()
                                 DiagnosticLog.event(cacheDir, "FRAME_START " + current + "/" + total)
                                 runOnUiThread {
                                     progress.max = total
@@ -369,7 +371,9 @@ class MainActivity : AppCompatActivity() {
                                 }
                             },
                             onProgress = { complete, total ->
-                                DiagnosticLog.event(cacheDir, "FRAME_DONE " + complete + "/" + total)
+                                val frameMs = (System.nanoTime() - frameStartedAt) / 1_000_000L
+                                DiagnosticLog.event(cacheDir, "FRAME_DONE " + complete + "/" + total +
+                                    " elapsedMs=" + frameMs)
                                 runOnUiThread {
                                     progress.max = total
                                     progress.progress = complete
