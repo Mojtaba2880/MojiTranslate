@@ -21,6 +21,9 @@ internal object GifProcessingPolicy {
         return samples > 0 && spreadSum.toDouble() / samples <= GRAYSCALE_SPREAD_LIMIT
     }
 
+    fun areIdenticalFrames(previous: IntArray?, current: IntArray): Boolean =
+        previous != null && previous.size == current.size && previous.contentEquals(current)
+
     fun normalizedDelay(delayMs: Int): Int = delayMs.coerceIn(20, 10_000)
 
     fun isSafeFrameSize(width: Int, height: Int): Boolean =
