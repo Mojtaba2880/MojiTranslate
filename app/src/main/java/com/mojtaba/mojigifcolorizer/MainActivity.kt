@@ -159,8 +159,10 @@ class MainActivity : AppCompatActivity() {
         })
 
         status = label(
-            if ((ModelDownloader.downloadedBytes(applicationContext) > 0L && !modelReady) || !superResolutionReady) {
-                "برای اجرای کامل، هر دو مدل رنگ‌آمیزی و ارتقای وضوح باید دانلود و تأیید شوند."
+            if (!modelReady) {
+                "برای شروع، مدل رنگ‌آمیزی باید دانلود و تأیید شود؛ مدل ارتقای وضوح فقط برای حالت کیفیت بالاتر لازم است."
+            } else if (!superResolutionReady) {
+                "حالت سریع آماده است؛ برای ارتقای وضوح AI دوبرابر، مدل دوم را نیز دانلود کن."
             } else {
                 "برای شروع، یک GIF یا WebP متحرک سیاه‌وسفید انتخاب کن."
             }
